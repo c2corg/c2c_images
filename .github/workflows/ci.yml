@@ -115,10 +115,7 @@ jobs:
       - name: Publish the docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          # the classic Docker manifest, without attestation: the Docker Engine of the production hosts (1.12) cannot
-          # pull an OCI index ("missing signature key"). Tags stay on the `tags` input: `outputs` has no `name`
-          provenance: false
-          outputs: type=image,push=true,oci-mediatypes=false
+          push: true
           tags: ${{ steps.docker_meta.outputs.tags }}
           labels: ${{ steps.docker_meta.outputs.labels }}
           build-args: VERSION=${{ fromJSON(steps.docker_meta.outputs.json).labels['org.opencontainers.image.version'] }}
