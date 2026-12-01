@@ -12,11 +12,8 @@ This service receives the images uploaded by the users of
 (Exoscale SOS), published on the media domain. c2c_ui uploads the images,
 v6_api publishes, rotates, deletes and restores them.
 
-It runs as a Docker image (`c2corg/c2c_images`), deployed on the production
-hosts `images0` and `images1` from
-[v6-docker-compose](https://github.com/c2corg/v6-docker-compose)
-(`composition/production/images0`, shared by `images1`; `images_version` for
-the v7 fleet).
+It runs as a Docker image (`c2corg/c2c_images`), deployed in production by the
+infrastructure admins.
 
 ## Architecture diagrams
 
@@ -352,14 +349,9 @@ other names the SVGs of the site use to the closest installed font
    only, merged:
    `npm version <major|minor|patch> --no-git-tag-version --ignore-scripts`.
 2. Once CI is green on main, an annotated tag `vX.Y.Z` on its merge commit,
-   pushed. CI publishes the Docker image `c2corg/c2c_images:vX.Y.Z` (a classic
-   v2 manifest, which the Docker 1.12 of the production hosts can pull) and
+   pushed. CI publishes the Docker image `c2corg/c2c_images:vX.Y.Z` and
    creates the GitHub release.
-3. The deployment: the image version in v6-docker-compose
-   (`composition/production/images0/docker-compose.yml`, and `images_version`
-   for the v7 fleet), then `docker-compose pull` and `up -d` on `images1`, then
-   `images0`, after `source /opt/c2corg-docker/server-list.env` (the compose
-   file reads the HAProxy addresses from it).
+3. The deployment: the infrastructure admins deploy that version.
 
 ## AVIF backfill
 
