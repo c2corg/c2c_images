@@ -15,6 +15,7 @@ describe('configuration', () => {
       MAX_UPLOAD_SIZE: 20 * 1024 * 1024,
       MAX_IMAGE_PIXELS: 100_000_000,
       MAX_HEIC_PIXELS: 50_000_000,
+      IMAGE_TIMEOUT: 40,
       UPLOAD_RATE_LIMIT: 100,
       AUTH_FAILURE_RATE_LIMIT: 10,
       TRUST_PROXY: 'loopback, uniquelocal',

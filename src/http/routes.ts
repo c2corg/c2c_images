@@ -70,7 +70,11 @@ const apiRateLimit = rateLimit({
   skipSuccessfulRequests: true,
   requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 403
 });
-const fileParser = multer({ dest: TEMP_FOLDER, limits: { fileSize: MAX_UPLOAD_SIZE, files: 1 } }).single('file');
+// The form has the file only: no other field, kept in memory by multer (refused, 400)
+const fileParser = multer({
+  dest: TEMP_FOLDER,
+  limits: { fileSize: MAX_UPLOAD_SIZE, files: 1, fields: 0, parts: 1, fieldNameSize: 100, headerPairs: 20 }
+}).single('file');
 
 // The path of the uploaded file. Multer names it in the temp folder; the check keeps any other path out.
 const receivedPath = (file: Express.Multer.File): string | undefined => {
