@@ -149,6 +149,11 @@ HEIC are decoded whole in WebAssembly, about 800 MB at the peak for 48
 megapixels, one at a time. Default is `50000000` (50 megapixels: the 48
 megapixel HEIC of the phones).
 
+`IMAGE_TIMEOUT`: Seconds after which an image operation (decoding, resizing,
+encoding) is stopped: an image with few pixels can still be slow to decode.
+Default is `40`, under the 50 s of HAProxy (a 100 megapixel PNG takes about
+6 s).
+
 `MAX_SVG_IMAGE_PIXELS`: Maximum width x height x frames of the raster images
 embedded in an uploaded SVG, together (400 above). librsvg decodes them at
 their full size, whatever the size of the thumbnails. Default is `25000000`.

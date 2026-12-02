@@ -73,6 +73,14 @@ describe('POST /upload', () => {
     expect(response.status).toBe(400);
   });
 
+  test('refuses the fields other than the file', async () => {
+    const response = await request(app)
+      .post('/upload')
+      .field('other', 'a'.repeat(1000))
+      .attach('file', 'test/data/violin.jpg');
+    expect(response.status).toBe(400);
+  });
+
   test('uploads the file and thumbnails to incoming bucket', async () => {
     const response = await request(app).post('/upload').attach('file', 'test/data/violin.jpg');
     expect(response.status).toBe(200);

@@ -88,9 +88,12 @@ const Env = z.object({
   // width x height x frames of an uploaded image, against decompression bombs. The originals are reduced to 16 megapixels
   // at most (#1205): 100 leaves room for large panoramas and the 50 to 200 megapixel modes of the phones (JPEG).
   MAX_IMAGE_PIXELS: positiveInt(100_000_000),
-  // width x height of an uploaded HEIC: decoded whole in WebAssembly, about 800 MB at the peak for 48 megapixels, two at
-  // a time. 50 covers the largest HEIC of the phones (48 megapixels).
+  // width x height of an uploaded HEIC: decoded whole in WebAssembly, about 800 MB at the peak for 48 megapixels, one at
+  // a time (heic.ts). 50 covers the largest HEIC of the phones (48 megapixels).
   MAX_HEIC_PIXELS: positiveInt(50_000_000),
+  // in seconds: an image operation (decoding, resizing, encoding) running longer is stopped. Under the 50 s of HAProxy.
+  // A 100 megapixel PNG takes about 6 s.
+  IMAGE_TIMEOUT: positiveInt(40),
   // width x height x frames of the raster images embedded in an SVG, together. librsvg decodes them whole, in memory
   // (4 bytes a pixel, and copies): about 360 MB at the peak for a 20 megapixel JPEG (c2corg/c2c_images#1215)
   MAX_SVG_IMAGE_PIXELS: positiveInt(25_000_000),
@@ -160,6 +163,7 @@ export const {
   MAX_UPLOAD_SIZE,
   MAX_IMAGE_PIXELS,
   MAX_HEIC_PIXELS,
+  IMAGE_TIMEOUT,
   MAX_SVG_IMAGE_PIXELS,
   UPLOAD_RATE_LIMIT,
   AUTH_FAILURE_RATE_LIMIT,
