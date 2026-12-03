@@ -19,6 +19,7 @@ import { CONVERTED_FORMATS, convertImage, previewDataUrl } from '../image/conver
 import { getFileFormat } from '../image/filetype.js';
 import { convertHeicToJpeg } from '../image/heic.js';
 import { describeOriginal, reduceOriginal } from '../image/original.js';
+import { removePrivateMetadata } from '../image/private-metadata.js';
 import { restoreImage } from '../image/restore.js';
 import { rotateImages } from '../image/rotate.js';
 import { checkEmbeddedImages, sanitizeSvgFile } from '../image/svg.js';
@@ -199,6 +200,8 @@ const upload = async (
     if (uploadedFormat === format) {
       await reduceOriginal(tempStorage.path(originalKey), `.${format}`);
     }
+    // the original is public: without the position where it was taken nor the serial number and owner of the camera
+    await removePrivateMetadata(tempStorage.path(originalKey), format);
     // the image document takes its size from the original as stored (SVG: the size of the drawing, from the UI)
     stored = format === 'svg' ? {} : await describeOriginal(tempStorage.path(originalKey));
     // for the UI, when the browser cannot decode the file
