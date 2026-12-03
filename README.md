@@ -33,6 +33,11 @@ The original image uploaded by the user is:
   long side; panoramas (long side over twice the short side) 2048 px on the
   short side and 16 megapixels at most. The UI reduces the images before the
   upload: this is for the other clients;
+- a JPEG or PNG keeps its metadata (date, camera, artist, copyright), but not
+  the position where it was taken (GPS, also in XMP), the serial numbers nor
+  the owner of the camera (nor the maker notes, which hold serial numbers): the
+  originals are public, the position of an image is the one of its document.
+  The metadata is edited, the image is not re-encoded;
 - an SVG is sanitized: only static drawings are kept (no scripts, event
   handlers, animations or external references);
 - uniquely renamed using a timestamp and random number;

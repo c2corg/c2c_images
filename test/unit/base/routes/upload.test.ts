@@ -9,7 +9,7 @@ import { TEMP_FOLDER } from '../../../../src/config.js';
 import { app } from '../../../../src/http/app.js';
 import { allThumbnailKeys } from '../../../../src/image/thumbnails.js';
 import { incomingStorage } from '../../../../src/storage/storage.js';
-import { svgWithEmbeddedImage } from '../../../helpers/image.js';
+import { readTags, svgWithEmbeddedImage } from '../../../helpers/image.js';
 
 describe('OPTIONS /upload', () => {
   test('returns CORS options', async () => {
@@ -120,6 +120,34 @@ describe('POST /upload', () => {
     const { autoOrient } = await sharp(stored).metadata();
     expect({ width, height, size }).toEqual({ ...autoOrient, size: fs.statSync(stored).size });
   });
+
+  test.each(['jpeg', 'webp'] as const)(
+    'stores a %s without the position nor the serial number of the camera, with its date',
+    async format => {
+      const image = sharp({ create: { width: 64, height: 48, channels: 3, background: '#c86432' } }).withExif({
+        IFD0: { Artist: 'A photographer' },
+        IFD2: { DateTimeOriginal: '2026:07:14 10:20:30', BodySerialNumber: 'SN-12345' },
+        IFD3: {
+          GPSLatitudeRef: 'N',
+          GPSLatitude: '45/1 55/1 30/1',
+          GPSLongitudeRef: 'E',
+          GPSLongitude: '6/1 52/1 6/1'
+        }
+      });
+      const photo = await (format === 'jpeg' ? image.jpeg() : image.webp()).toBuffer();
+      const response = await request(app).post('/upload').attach('file', photo, `photo.${format}`);
+      expect(response.status).toBe(200);
+      const { filename: key, size } = response.body as { filename: string; size: number };
+      const stored = fs.readFileSync(path.join(process.env['INCOMING_FOLDER'] ?? '', key));
+
+      const tags = await readTags(stored);
+      expect(tags.latitude).toBeUndefined();
+      expect(tags.SerialNumber ?? '').toBe('');
+      expect(tags.Artist).toBe('A photographer');
+      expect(tags.DateTimeOriginal).toBeInstanceOf(Date);
+      expect(size).toBe(stored.length);
+    }
+  );
 
   test('reduces an original over the limits', async () => {
     const jpeg = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: '#c86432' } })
