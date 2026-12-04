@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { parseEnv } from '../../../src/config.js';
+import { parseEnv, weakSecret } from '../../../src/config.js';
 
 const local = { STORAGE_BACKEND: 'local', INCOMING_FOLDER: '/in', ACTIVE_FOLDER: '/act', API_SECRET_KEY: 'secret' };
 
@@ -95,5 +95,10 @@ describe('configuration', () => {
     [{ ...local, RESIZING_CONFIG: '[{"suffix":"XS","width":50,"height":40,"fit":"fill"}]' }, 'RESIZING_CONFIG']
   ])('refuses invalid values (%#: %s)', (env, message) => {
     expect(() => parseEnv(env)).toThrow(message);
+  });
+
+  test('a short secret is reported, a long one is not', () => {
+    expect(weakSecret('secret')).toBe('API_SECRET_KEY is shorter than 32 bytes: use a longer random key');
+    expect(weakSecret('x'.repeat(32))).toBeUndefined();
   });
 });

@@ -140,6 +140,15 @@ const Env = z.object({
   THUMBNAILS_PUBLISH_DELAY: z.coerce.number().int().nonnegative().default(20000)
 });
 
+// The secret shared with the API (its image_backend.secret_key), checked as the API checks its own: logged at startup
+// when too short, without refusing to start (a short secret in production keeps working)
+export const MINIMUM_SECRET_BYTES = 32;
+
+export const weakSecret = (secret: string): string | undefined =>
+  Buffer.byteLength(secret) < MINIMUM_SECRET_BYTES
+    ? `API_SECRET_KEY is shorter than ${MINIMUM_SECRET_BYTES} bytes: use a longer random key`
+    : undefined;
+
 // an empty variable is an unset one
 export const parseEnv = (env: NodeJS.ProcessEnv): z.infer<typeof Env> & { STORAGE: StorageConfig } => {
   const values = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
