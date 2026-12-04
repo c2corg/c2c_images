@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 
 import {
+  API_SECRET_KEY,
   DISABLE_PROMETHEUS_METRICS,
   INCOMING_CLEANUP,
   INCOMING_CLEANUP_DRY_RUN,
@@ -9,7 +10,8 @@ import {
   METRICS_PATH,
   METRICS_PORT,
   SERVICE_PORT,
-  STORAGE
+  STORAGE,
+  weakSecret
 } from './config.js';
 import { app, setShuttingDown } from './http/app.js';
 import { closeServer } from './http/shutdown.js';
@@ -35,6 +37,11 @@ const closeGracefully = async (signal: string, ...servers: Server[]): Promise<vo
 
   process.kill(process.pid, signal);
 };
+
+const secretProblem = weakSecret(API_SECRET_KEY);
+if (secretProblem) {
+  log.error(secretProblem);
+}
 
 const { sharp: sharpVersion, vips, rsvg } = sharp.versions;
 log.info(`Using sharp ${sharpVersion}, libvips ${vips}, librsvg ${rsvg ?? 'none'}`);
