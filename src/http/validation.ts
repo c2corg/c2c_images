@@ -1,14 +1,10 @@
 import createHttpError from 'http-errors';
 import { z } from 'zod';
 
-import { RESIZING_CONFIG } from '../config.js';
-
-// <seconds since epoch>_<random number>, optionally a thumbnail suffix. The random number is not zero padded in the
-// keys made by v6_images (up to 2^31 - 1), so its length varies.
-// eslint-disable-next-line security/detect-non-literal-regexp -- the suffixes of RESIZING_CONFIG are checked to be [A-Z]+
-export const keyRegex = new RegExp(
-  `^\\d+_\\d+(${RESIZING_CONFIG.map(({ suffix }) => suffix).join('|')})?\\.(jpg|png|gif|svg)$`
-);
+// <seconds since epoch>_<random number>: the key of an original. The random number is not zero padded in the keys made
+// by v6_images (up to 2^31 - 1), so its length varies. A thumbnail key (with a suffix of RESIZING_CONFIG) is refused:
+// the API sends originals only, and deleting an original named after another image's thumbnail would delete it.
+export const keyRegex = /^\d+_\d+\.(jpg|png|gif|svg)$/;
 
 const FilenameSchema = z.string().regex(keyRegex);
 

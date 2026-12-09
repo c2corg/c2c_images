@@ -33,6 +33,16 @@ describe('POST /delete', () => {
     expect(await activeStorage.exists(`${key}SI.jpg`)).toBe(false);
   });
 
+  test('refuses a thumbnail key', async () => {
+    const key = generateUniqueKeyPrefix();
+    await activeStorage.put(`${key}MI.jpg`, 'test/data/violin.jpg');
+    const response = await request(app)
+      .post('/delete')
+      .send({ secret: 'my secret', filenames: `${key}MI.jpg` });
+    expect(response.status).toBe(400);
+    expect(await activeStorage.exists(`${key}MI.jpg`)).toBe(true);
+  });
+
   test('deletes several files', async () => {
     const key1 = generateUniqueKeyPrefix();
     const key2 = generateUniqueKeyPrefix();
