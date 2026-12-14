@@ -29,10 +29,12 @@ The original image uploaded by the user is:
 
 - optionally rotated according to the EXIF orientation value;
 - converted when it is not JPEG, PNG or SVG (see below);
-- reduced when over the limits of the originals (all but SVG): 3072 px on the
-  long side; panoramas (long side over twice the short side) 2048 px on the
-  short side and 16 megapixels at most. The UI reduces the images before the
-  upload: this is for the other clients;
+- reduced when over the pixel budget of the originals (all but SVG): a height
+  of 3072 px for a landscape, which is at least 12.6 megapixels (4096x3072, so
+  the 12 megapixels photos of the phones are kept, in both orientations) and at
+  most 20 megapixels (panoramas). The UI reduces the images before the upload
+  (at 16.7 megapixels at most, the limit of the canvas of Safari): this is for
+  the other clients;
 - a JPEG or PNG keeps its metadata (date, camera, artist, copyright), but not
   the position where it was taken (GPS, also in XMP), the serial numbers nor
   the owner of the camera (nor the maker notes, which hold serial numbers): the
@@ -146,7 +148,7 @@ Default is `20971520` (20 MiB).
 `MAX_IMAGE_PIXELS`: Maximum width x height x frames of an uploaded image
 (400 above), against decompression bombs. Default is `100000000` (100
 megapixels: large panoramas and the high resolution modes of the phones; the
-originals are reduced to 16 megapixels at most). The images already stored
+originals are reduced to 20 megapixels at most). The images already stored
 are processed up to 16383² pixels, the limit of libvips.
 
 `MAX_HEIC_PIXELS`: Maximum width x height of an uploaded HEIC (400 above).

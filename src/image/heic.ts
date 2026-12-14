@@ -231,10 +231,10 @@ const convert = async (file: string, jpegFile: string): Promise<void> => {
     image = image.rotate(rotation);
   }
   // reduced to the limits of the originals, in the same encoding; the rotation is applied before the resize
-  const size = storedSize({ width, height });
+  const turned = rotation === 90 || rotation === 270;
+  const size = storedSize(turned ? { width: height, height: width } : { width, height });
   if (size) {
-    const turned = rotation === 90 || rotation === 270;
-    image = image.resize(turned ? size.height : size.width, turned ? size.width : size.height, { fit: 'fill' });
+    image = image.resize(size.width, size.height, { fit: 'fill' });
     promReducedOriginalsCounter.inc({ format: 'jpg' });
   }
   await encode(image, '.jpg', { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(jpegFile);

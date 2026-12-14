@@ -5,13 +5,13 @@ import { promReducedOriginalsCounter } from '../metrics/prometheus.js';
 
 import { encode, openImage, ORIGINAL_JPEG_QUALITY } from './sharp.js';
 
-// Limits of the stored originals (c2corg/c2c_images#1205), as the UI reduces them before the upload. The site shows
-// 1500 px at most (BI thumbnail): a long side of 3072 px allows a 2x thumbnail. Panoramas (long side over twice the short
-// side, horizontal or vertical) keep 2048 px on their short side, up to 16 megapixels.
-const MAX_LONG_SIDE = 3072;
-const PANORAMA_RATIO = 2;
-const MAX_PANORAMA_SHORT_SIDE = 2048;
-const MAX_PANORAMA_PIXELS = 16_000_000;
+// Limits of the stored originals (c2corg/c2c_images#1264, formerly #1205 with a long side of 3072 px and a rule for the
+// panoramas), as the UI reduces them before the upload. The site shows 1500 px at most (BI thumbnail): a height of 3072
+// px allows a 2x thumbnail. Landscapes keep that height, with at least the 12 megapixels of the phones' main cameras
+// (4096x3072: a photo of 4080x3072 is never reduced, nor its portrait) and at most 20 megapixels (panoramas).
+const REFERENCE_SIDE = 3072;
+const MIN_PIXELS = 4096 * 3072;
+const MAX_PIXELS = 20_000_000;
 
 export interface Size {
   width: number;
@@ -19,22 +19,38 @@ export interface Size {
 }
 
 /**
- * The size to store an image at, or undefined when it is under the limits. The same with width and height swapped.
+ * The number of pixels of an image of that shape that is kept: its height is REFERENCE_SIDE (so the width is
+ * REFERENCE_SIDE x width / height), between MIN_PIXELS and MAX_PIXELS. Portraits get MIN_PIXELS.
+ */
+export const pixelBudget = ({ width, height }: Size): number =>
+  Math.min(MAX_PIXELS, Math.max(MIN_PIXELS, (REFERENCE_SIDE * REFERENCE_SIDE * width) / height));
+
+/**
+ * The size to store an image at, or undefined when it is under the budget. The size is the one as displayed (after the
+ * EXIF orientation): the budget differs for a landscape and its portrait.
  */
 export const storedSize = ({ width, height }: Size): Size | undefined => {
-  const longSide = Math.max(width, height);
-  const shortSide = Math.min(width, height);
-  const scale =
-    longSide / shortSide > PANORAMA_RATIO
-      ? Math.min(MAX_PANORAMA_SHORT_SIDE / shortSide, Math.sqrt(MAX_PANORAMA_PIXELS / (width * height)))
-      : MAX_LONG_SIDE / longSide;
-  // rounded down, to stay under the limits (the epsilon against the errors of floating point)
+  const budget = pixelBudget({ width, height });
+  if (width * height <= budget) {
+    return undefined;
+  }
+  const scale = Math.sqrt(budget / (width * height));
+  // rounded down, to stay under the budget (the epsilon against the errors of floating point)
   const reduce = (side: number): number => Math.max(1, Math.floor(side * scale + 1e-6));
-  return scale < 1 ? { width: reduce(width), height: reduce(height) } : undefined;
+  return { width: reduce(width), height: reduce(height) };
 };
 
 /**
- * Reduces a JPEG or PNG original over the limits, in place, keeping its metadata (EXIF orientation, colour profile).
+ * The same size for an image as stored, that is turned by its EXIF orientation when `turned`: given the size as
+ * stored, gives the size to store it at (also as stored).
+ */
+export const storedSizeAsStored = ({ width, height }: Size, turned: boolean): Size | undefined => {
+  const size = turned ? storedSize({ width: height, height: width }) : storedSize({ width, height });
+  return size && turned ? { width: size.height, height: size.width } : size;
+};
+
+/**
+ * Reduces a JPEG or PNG original over the budget, in place, keeping its metadata (EXIF orientation, colour profile).
  * The converted formats are reduced when converted (heic.ts, convert.ts); SVG are drawings. The UI reduces the images
  * itself: this is for the other clients.
  */
@@ -42,9 +58,9 @@ export const reduceOriginal = async (file: string, ext: string): Promise<void> =
   if (ext !== '.jpg' && ext !== '.png') {
     return;
   }
-  // as stored, before the EXIF orientation: the limits are the same turned
-  const { width = 0, height = 0 } = await openImage(file).metadata();
-  const size = storedSize({ width, height });
+  // as stored, before the EXIF orientation; the budget is the one of the image as displayed
+  const { width = 0, height = 0, orientation = 1 } = await openImage(file).metadata();
+  const size = storedSizeAsStored({ width, height }, orientation >= 5);
   if (!size) {
     return;
   }

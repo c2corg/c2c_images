@@ -149,17 +149,17 @@ describe('POST /upload', () => {
     }
   );
 
-  test('reduces an original over the limits', async () => {
-    const jpeg = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: '#c86432' } })
+  test('reduces an original over the pixel budget', async () => {
+    const jpeg = await sharp({ create: { width: 6000, height: 4000, channels: 3, background: '#c86432' } })
       .jpeg()
       .toBuffer();
     const response = await request(app).post('/upload').attach('file', jpeg, 'large.jpg');
     expect(response.status).toBe(200);
     const { filename: key } = response.body as { filename: string };
     const stored = path.join(process.env['INCOMING_FOLDER'] ?? '', key);
-    expect(response.body).toMatchObject({ width: 3072, height: 2304, size: fs.statSync(stored).size });
+    expect(response.body).toMatchObject({ width: 4608, height: 3072, size: fs.statSync(stored).size });
     const { width, height } = await sharp(stored).metadata();
-    expect({ width, height }).toEqual({ width: 3072, height: 2304 });
+    expect({ width, height }).toEqual({ width: 4608, height: 3072 });
   });
 
   test('stores a WebP as JPEG, and refuses an animated one', async () => {
