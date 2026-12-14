@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 import { log } from '../log.js';
-import { promReducedOriginalsCounter } from '../metrics/prometheus.js';
+import { promReducedOriginalsCounter, promUploadedMegapixelsHistogram } from '../metrics/prometheus.js';
 
 import { encode, openImage, ORIGINAL_JPEG_QUALITY } from './sharp.js';
 
@@ -84,4 +84,19 @@ export const describeOriginal = async (file: string): Promise<Size & { size: num
   const { autoOrient } = await openImage(file).metadata();
   const { size } = await fs.promises.stat(file);
   return { ...autoOrient, size };
+};
+
+/**
+ * Counts an uploaded image as received, by its megapixels and whether it carries an HDR gain map (metrics only: never
+ * throws).
+ */
+export const measureUpload = async (file: string, format: string): Promise<void> => {
+  try {
+    const { width = 0, height = 0, gainMap } = await openImage(file).metadata();
+    if (width && height) {
+      promUploadedMegapixelsHistogram.observe({ format, hdr: String(!!gainMap) }, (width * height) / 1e6);
+    }
+  } catch (error) {
+    log.debug(error);
+  }
 };

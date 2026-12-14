@@ -18,7 +18,7 @@ import { autoOrient } from '../image/autoorient.js';
 import { CONVERTED_FORMATS, convertImage, previewDataUrl } from '../image/convert.js';
 import { getFileFormat } from '../image/filetype.js';
 import { convertHeicToJpeg } from '../image/heic.js';
-import { describeOriginal, reduceOriginal } from '../image/original.js';
+import { describeOriginal, measureUpload, reduceOriginal } from '../image/original.js';
 import { removePrivateMetadata } from '../image/private-metadata.js';
 import { restoreImage } from '../image/restore.js';
 import { rotateImages } from '../image/rotate.js';
@@ -156,6 +156,10 @@ const upload = async (
       promRefusedUploadsCounter.inc({ reason: 'pixels' });
       throw createHttpError(400, 'Image too large.');
     }
+  }
+
+  if (format !== 'svg' && format !== 'heic') {
+    await measureUpload(filePath, format);
   }
 
   // HEIC: stored as JPEG, as the browsers do not display it (only Safari)

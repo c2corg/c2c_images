@@ -417,7 +417,9 @@ key, address or user agent):
 
 - `http_request_duration_seconds` (`method`, `route`, `code`): `route` is the
   route pattern, `unmatched` for unknown paths;
-- `uploaded_images_total` (`format`), `refused_uploads_total` (`reason`:
+- `uploaded_images_total` (`format`), `uploaded_image_megapixels` (histogram,
+  `format`, `hdr`: the size of the uploads as received, with a gain map or
+  not; not SVG nor HEIC), `refused_uploads_total` (`reason`:
   `format`, `svg`, `size`, `pixels`, `rate`), `rate_limited_requests_total`
   (`route`);
 - `published_images_total`, `unpublished_thumbnails_total`,

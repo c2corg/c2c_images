@@ -62,6 +62,17 @@ export const promUploadedImagesCounter = new Counter({
   labelNames: ['format'] as const
 });
 
+// The size of the uploads as received (before any conversion or reduction), to follow the effect of the pixel budget of
+// the originals (c2corg/c2c_images#1264) and the share of the HDR photos (a gain map): by format as uploaded, hdr "true"
+// or "false". The UI reduces the photos over the budget before the upload, and drops their gain map: what is counted
+// is what the clients send. Not for SVG (a drawing) nor HEIC (not read before its conversion).
+export const promUploadedMegapixelsHistogram = new Histogram({
+  name: `${PREFIX}uploaded_image_megapixels`,
+  help: 'Megapixels of the uploaded images as received, by format and presence of an HDR gain map',
+  labelNames: ['format', 'hdr'] as const,
+  buckets: [1, 2, 4, 8, 12.6, 16, 20, 32, 50, 100]
+});
+
 // format: not an accepted image; svg: not a well-formed SVG; size: over MAX_UPLOAD_SIZE; pixels: over MAX_IMAGE_PIXELS,
 // MAX_HEIC_PIXELS or MAX_SVG_IMAGE_PIXELS (embedded images); rate: over UPLOAD_RATE_LIMIT
 export const promRefusedUploadsCounter = new Counter({
