@@ -4,6 +4,7 @@ import { log } from '../log.js';
 import { imageRotationsHistogram } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
 
+import { writeAvifOriginal } from './avif-original.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
 import { removeFromTemp } from './temp.js';
 import { baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
@@ -31,6 +32,11 @@ const rotateImage = async (file: string, rotatedFile: string, angle: number): Pr
   const { pages = 1 } = await openImage(file).metadata();
   if (pages > 1) {
     await rotateAnimatedGif(file, rotatedFile, angle);
+    return;
+  }
+  if (ext === '.avif') {
+    // a second lossy pass: an AVIF has no lossless rotation here
+    await writeAvifOriginal(openImage(file).autoOrient().rotate(angle), rotatedFile, 'avif');
     return;
   }
   await encode(openImage(file).autoOrient().rotate(angle).keepMetadata(), ext, { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(

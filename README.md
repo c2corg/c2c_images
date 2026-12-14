@@ -115,6 +115,18 @@ EXIF orientation. Default is `0`.
 `GENERATE_WEBP`: `1` to generate webp thumbnails along with jpeg/png/gif
 ones. Default is `0`.
 
+`ORIGINAL_AVIF`: `1` to store the originals of the photos as AVIF
+(c2corg/c2c_images#1264), upright, reduced to the pixel budget, with their EXIF
+(without the position nor the serial numbers) and colour profile, but not their
+XMP and IPTC: a JPEG when the AVIF is not at least 30 % smaller (an
+already well-compressed JPEG is not encoded twice), and always for the HEIC,
+WebP, TIFF and AVIF uploads. A JPEG with an HDR gain map is kept as it is: the
+AVIF encoder would drop the gain map. PNG, SVG and GIF are as before. The
+thumbnails of an AVIF original are JPEG (as for an SVG) and AVIF, with the
+quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
+takes seconds (`original_avif_duration_seconds`), on the upload path. Default
+is `0`. The UI and the API must accept the `.avif` originals first.
+
 `GENERATE_AVIF`: `1` to generate avif thumbnails along with jpeg/png/gif
 ones. Default is `0`.
 
@@ -235,14 +247,14 @@ Supported file formats are:
 - jpeg
 - png
 - svg
-- heic (HEIF with HEVC images): stored as jpeg, upright, in sRGB, with its
-  EXIF. The prebuilt libvips of sharp does not decode HEVC (patents): the
+- heic (HEIF with HEVC images): stored as jpeg (avif with `ORIGINAL_AVIF`),
+  upright, in sRGB, with its EXIF. The prebuilt libvips of sharp does not decode HEVC (patents): the
   image is decoded by libheif and libde265 compiled to WebAssembly
   ([heic-decode](https://github.com/catdad-experiments/heic-decode)), in a
   worker thread, one conversion at a time.
-- webp, avif, tiff: stored as jpeg, or png when they have transparency, with
-  their EXIF and colour profile (CMYK converted to sRGB). AVIF upright (libvips
-  applies its rotation).
+- webp, avif, tiff: stored as jpeg (avif with `ORIGINAL_AVIF`), or png when
+  they have transparency, with their EXIF and colour profile (CMYK converted to
+  sRGB). AVIF upright (libvips applies its rotation).
 - gif: stored as png (drawings, screenshots).
 
 Animated images (gif, webp, avif sequences) and multi-page tiff are refused.
@@ -425,7 +437,9 @@ key, address or user agent):
 - `published_images_total`, `unpublished_thumbnails_total`,
   `deleted_images_total`, `restored_images_total`,
   `regenerated_thumbnails_total`, `rotated_images_total`,
-  `reduced_originals_total` (`format`);
+  `reduced_originals_total` (`format`), `original_avif_total` (`outcome`:
+  `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr`),
+  `original_avif_duration_seconds` (`format` as uploaded);
 - `thumbnail_duration_seconds` (`format`, `size`),
   `rotation_duration_seconds`, `autoorient_duration_seconds`;
 - `s3_request_duration_seconds` (`operation`, `outcome`: `ok`, `not_found`,

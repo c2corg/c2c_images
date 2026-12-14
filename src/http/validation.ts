@@ -4,7 +4,7 @@ import { z } from 'zod';
 // <seconds since epoch>_<random number>: the key of an original. The random number is not zero padded in the keys made
 // by v6_images (up to 2^31 - 1), so its length varies. A thumbnail key (with a suffix of RESIZING_CONFIG) is refused:
 // the API sends originals only, and deleting an original named after another image's thumbnail would delete it.
-export const keyRegex = /^\d+_\d+\.(jpg|png|gif|svg)$/;
+export const keyRegex = /^\d+_\d+\.(jpg|png|gif|svg|avif)$/;
 
 const FilenameSchema = z.string().regex(keyRegex);
 

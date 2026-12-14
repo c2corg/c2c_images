@@ -30,6 +30,15 @@ export default defineConfig({
         }
       },
       {
+        // the originals stored as AVIF (ORIGINAL_AVIF)
+        extends: true,
+        test: {
+          name: 'avif-original',
+          include: ['test/unit/avif-original/**/*.test.ts'],
+          setupFiles: ['test/environment/env-vars.avif-original.js']
+        }
+      },
+      {
         // requires the S3 server of docker-compose.s3.yml
         extends: true,
         test: {

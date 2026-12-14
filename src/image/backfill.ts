@@ -79,7 +79,7 @@ const imageSize = async (file: string): Promise<{ width: number; height: number 
   return metadata.autoOrient;
 };
 
-const ORIGINAL = /^(\d+_\d+)\.(jpg|png|gif|svg)$/;
+const ORIGINAL = /^(\d+_\d+)\.(jpg|png|gif|svg|avif)$/;
 
 /**
  * Renders the missing AVIF thumbnails of the images of a storage (the active bucket), from their originals, in the

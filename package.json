@@ -9,7 +9,7 @@
     "start": "node ./dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "lint": "prettier --check . && eslint . && tsc",
-    "test": "vitest run --project base --project options",
+    "test": "vitest run --project base --project options --project avif-original",
     "test:all": "vitest run",
     "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit/js-results.xml",
     "clean:incoming": "node ./dist/scripts/clean.js",
@@ -17,7 +17,7 @@
     "prepare": "husky",
     "preversion": "npm run build && npm run lint && npm run test",
     "postversion": "git push --follow-tags --no-verify",
-    "test:watch": "vitest --project base --project options",
+    "test:watch": "vitest --project base --project options --project avif-original",
     "lint:fix": "prettier --write . && eslint --fix ."
   },
   "repository": {

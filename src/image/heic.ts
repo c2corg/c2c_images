@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { log } from '../log.js';
 import { promReducedOriginalsCounter } from '../metrics/prometheus.js';
 
+import { writeAvifOriginal } from './avif-original.js';
 import { storedSize } from './original.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
 
@@ -188,7 +189,7 @@ const DISPLAY_P3_PRIMARIES = 12;
 // BT.709 (the primaries of sRGB), unspecified
 const SRGB_PRIMARIES = [1, 2];
 
-const convert = async (file: string, jpegFile: string): Promise<void> => {
+const convert = async (file: string, output: string, avif: boolean): Promise<void> => {
   const buffer = await fs.promises.readFile(file);
   const { icc, exif } = await openImage(file).metadata();
   const properties = readItemProperties(buffer);
@@ -237,7 +238,11 @@ const convert = async (file: string, jpegFile: string): Promise<void> => {
     image = image.resize(size.width, size.height, { fit: 'fill' });
     promReducedOriginalsCounter.inc({ format: 'jpg' });
   }
-  await encode(image, '.jpg', { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(jpegFile);
+  if (avif) {
+    await writeAvifOriginal(image, output, 'heic', { icc: false });
+    return;
+  }
+  await encode(image, '.jpg', { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(output);
 };
 
 // One conversion at a time, decoding and encoding: the peak of one is 800 MB for 48 megapixels (MAX_HEIC_PIXELS), of
@@ -245,11 +250,11 @@ const convert = async (file: string, jpegFile: string): Promise<void> => {
 let running: Promise<void> = Promise.resolve();
 
 /**
- * Converts a HEIC image to a JPEG: upright, in sRGB, with its EXIF (date, position, camera) and orientation 1, reduced
- * to the limits of the originals.
+ * Converts a HEIC image to a JPEG, or an AVIF with `avif`: upright, in sRGB, with its EXIF (date, position, camera) and
+ * orientation 1, reduced to the pixel budget of the originals.
  */
-export const convertHeicToJpeg = (file: string, jpegFile: string): Promise<void> => {
-  const conversion = running.then(() => convert(file, jpegFile));
+export const convertHeicToJpeg = (file: string, output: string, avif = false): Promise<void> => {
+  const conversion = running.then(() => convert(file, output, avif));
   // a failed conversion does not stop the next ones
   running = conversion.catch(() => undefined);
   return conversion;

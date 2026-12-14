@@ -7,10 +7,10 @@ import { imageGenerationsHistogram } from '../metrics/prometheus.js';
 import { encode, openImage } from './sharp.js';
 import { isDrawing } from './svg.js';
 
-// the thumbnails of an SVG are JPEG, the others keep the format of the image unless asked
+// the thumbnails of an SVG or of an AVIF original (a photo) are JPEG, the others keep the format of the image unless asked
 const thumbnailKey = (key: string, suffix: string, format?: string): string => {
   const { ext, name } = path.parse(key);
-  return `${name}${suffix}${format ?? (ext === '.svg' ? '.jpg' : ext)}`;
+  return `${name}${suffix}${format ?? (ext === '.svg' || ext === '.avif' ? '.jpg' : ext)}`;
 };
 
 const modernFormats = (): string[] => [...(GENERATE_AVIF ? ['.avif'] : []), ...(GENERATE_WEBP ? ['.webp'] : [])];

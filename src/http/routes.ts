@@ -10,11 +10,13 @@ import {
   AUTH_FAILURE_RATE_LIMIT,
   AUTO_ORIENT_ORIGINAL,
   MAX_UPLOAD_SIZE,
+  ORIGINAL_AVIF,
   TEMP_FOLDER,
   THUMBNAILS_PUBLISH_DELAY,
   UPLOAD_RATE_LIMIT
 } from '../config.js';
 import { autoOrient } from '../image/autoorient.js';
+import { jpegToAvifOriginal, removePrivateAvifMetadata } from '../image/avif-original.js';
 import { CONVERTED_FORMATS, convertImage, previewDataUrl } from '../image/convert.js';
 import { getFileFormat } from '../image/filetype.js';
 import { convertHeicToJpeg } from '../image/heic.js';
@@ -178,15 +180,26 @@ const upload = async (
   }
   if (format === 'heic') {
     try {
-      await convertHeicToJpeg(filePath, `${filePath}.jpg`);
-      fs.renameSync(`${filePath}.jpg`, filePath);
+      await convertHeicToJpeg(filePath, `${filePath}.converted`, ORIGINAL_AVIF);
+      fs.renameSync(`${filePath}.converted`, filePath);
     } catch (error) {
       log.warn(error);
-      fs.rmSync(`${filePath}.jpg`, { force: true });
+      fs.rmSync(`${filePath}.converted`, { force: true });
       promRefusedUploadsCounter.inc({ reason: 'format' });
       throw createHttpError(400, 'Unsupported image format.');
     }
-    format = 'jpg';
+    format = ORIGINAL_AVIF ? 'avif' : 'jpg';
+  }
+  // a JPEG photo: stored as AVIF when that is clearly smaller (ORIGINAL_AVIF), upright and reduced to the budget
+  if (format === 'jpg' && uploadedFormat === 'jpg') {
+    try {
+      if (await jpegToAvifOriginal(filePath)) {
+        format = 'avif';
+      }
+    } catch (error) {
+      // the JPEG is stored as uploaded
+      log.warn(error);
+    }
   }
 
   // rename with 'official' extension
@@ -206,6 +219,9 @@ const upload = async (
     }
     // the original is public: without the position where it was taken nor the serial number and owner of the camera
     await removePrivateMetadata(tempStorage.path(originalKey), format);
+    if (format === 'avif') {
+      await removePrivateAvifMetadata(tempStorage.path(originalKey));
+    }
     // the image document takes its size from the original as stored (SVG: the size of the drawing, from the UI)
     stored = format === 'svg' ? {} : await describeOriginal(tempStorage.path(originalKey));
     // for the UI, when the browser cannot decode the file

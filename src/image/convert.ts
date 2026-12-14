@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 
+import { ORIGINAL_AVIF } from '../config.js';
 import { promReducedOriginalsCounter } from '../metrics/prometheus.js';
 
+import { writeAvifOriginal } from './avif-original.js';
 import { storedSizeAsStored } from './original.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY } from './sharp.js';
 
@@ -35,12 +37,20 @@ export const isImageSequence = async (file: string): Promise<boolean> => {
  * Converts an uploaded WebP, AVIF, TIFF or GIF to the format it is stored in, reduced to the limits of the originals,
  * keeping its metadata (EXIF, colour profile; CMYK converted to sRGB). Gives the extension of the stored file.
  */
-export const convertImage = async (file: string, format: string, output: string): Promise<'jpg' | 'png'> => {
+export const convertImage = async (file: string, format: string, output: string): Promise<'jpg' | 'png' | 'avif'> => {
   const { width = 0, height = 0, space, orientation = 1 } = await openImage(file).metadata();
-  const ext = format === 'gif' || !(await openImage(file).stats()).isOpaque ? '.png' : '.jpg';
+  // PNG for the drawings and the images with transparency; with ORIGINAL_AVIF, the photos are AVIF (c2corg/c2c_images#1264)
+  const opaquePhoto = format !== 'gif' && (await openImage(file).stats()).isOpaque;
+  const ext = !opaquePhoto ? '.png' : ORIGINAL_AVIF ? '.avif' : '.jpg';
 
   // AVIF: libvips applies its rotation (irot); the others keep their EXIF orientation, as the uploaded JPEG
-  let image = space === 'cmyk' ? openImage(file).keepExif().toColourspace('srgb') : openImage(file).keepMetadata();
+  const cmyk = space === 'cmyk';
+  // an AVIF keeps its EXIF and colour profile only (writeAvifOriginal)
+  let image = cmyk
+    ? openImage(file).keepExif().toColourspace('srgb')
+    : ext === '.avif'
+      ? openImage(file)
+      : openImage(file).keepMetadata();
   // the EXIF orientation is kept (but for AVIF, which libvips rotates): the budget is the one of the image as displayed
   const size = storedSizeAsStored({ width, height }, format !== 'avif' && orientation >= 5);
   if (size) {
@@ -50,6 +60,10 @@ export const convertImage = async (file: string, format: string, output: string)
   if (ext === '.jpg') {
     // an alpha channel without transparency
     image = image.removeAlpha();
+  }
+  if (ext === '.avif') {
+    await writeAvifOriginal(image, output, format, { icc: !cmyk });
+    return 'avif';
   }
   await encode(image, ext, { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(output);
   return ext === '.png' ? 'png' : 'jpg';

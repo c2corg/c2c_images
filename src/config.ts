@@ -117,6 +117,8 @@ const Env = z.object({
   // the same size, a little less faithful (PSNR -0.1 to -0.5 dB) (#1201)
   AVIF_EFFORT: z.coerce.number().int().min(0).max(9).default(3),
   AUTO_ORIENT_ORIGINAL: flag,
+  // store the originals as AVIF when that is clearly smaller (c2corg/c2c_images#1264); HEIC, WebP and TIFF always
+  ORIGINAL_AVIF: flag,
   GENERATE_AVIF: flag,
   GENERATE_WEBP: flag,
   // comma-separated, * for any
@@ -185,6 +187,7 @@ export const {
   WEBP_QUALITY,
   AVIF_EFFORT,
   AUTO_ORIENT_ORIGINAL,
+  ORIGINAL_AVIF,
   GENERATE_AVIF,
   GENERATE_WEBP,
   ALLOWED_ORIGINS,
