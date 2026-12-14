@@ -1,5 +1,5 @@
-if read local_ref local_sha remote_ref remote_sha; then
-  if [ "$remote_ref" = "refs/heads/main" ]; then
-    npm run lint && npm run build && npm run test
-  fi
-fi
+input=$(cat)
+printf '%s\n' "$input" | sh ./.husky/scripts/check-authorship.sh push
+case "$input" in
+  *' refs/heads/main '*) npm run lint && npm run build && npm run test ;;
+esac
