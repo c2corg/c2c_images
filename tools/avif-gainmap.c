@@ -20,10 +20,10 @@
 #define SIZE_LIMIT (1u << 26)
 #define THREADS 2
 
-static int endsWith(const char * s, const char * suffix)
+static int isAvif(const char * path)
 {
-    size_t n = strlen(s), m = strlen(suffix);
-    return n >= m && strcmp(s + n - m, suffix) == 0;
+    const char * dot = strrchr(path, '.');
+    return dot && strcmp(dot, ".avif") == 0;
 }
 
 // PNG colour type of the IHDR chunk: 0 grey, 2 RGB, 3 palette, 4 grey + alpha, 6 RGBA; -1 if not a PNG
@@ -46,7 +46,7 @@ static avifImage * readSource(const char * path)
     if (!image) {
         return NULL;
     }
-    if (endsWith(path, ".avif")) {
+    if (isAvif(path)) {
         avifDecoder * decoder = avifDecoderCreate();
         if (!decoder) {
             avifImageDestroy(image);
