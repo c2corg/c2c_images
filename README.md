@@ -154,7 +154,9 @@ An HDR JPEG whose MPF index lists other images than the photo and its gain map
 (a thumbnail, a depth map) is put in the usual form at the upload, with
 `ORIGINAL_AVIF_HDR` or not: the photo, then the image with the gain map
 namespace in its XMP (`src/image/mpf.ts`), the others dropped. The gain map is
-not always the second image, where libvips and libavif look for it.
+not always the second image, where libvips and libavif look for it. A file is left
+as it is when its XMP (`Container:Directory`) lists other images, or when its MPF
+index is not consistent.
 
 `GENERATE_AVIF`: `1` to generate avif thumbnails along with jpeg/png/gif
 ones. Default is `0`.

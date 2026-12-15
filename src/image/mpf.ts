@@ -9,8 +9,7 @@ const TAG_NUMBER_OF_IMAGES = 0xb001;
 const TAG_MP_ENTRY = 0xb002;
 // the MPF segment is among the first of the file, before the image data
 const HEAD_SIZE = 256 * 1024;
-// the XMP of an image is at its start
-const XMP_SIZE = 128 * 1024;
+const XMP_HEADER = 'http://ns.adobe.com/xap/1.0/\0';
 const GAIN_MAP_NAMESPACE = 'http://ns.adobe.com/hdr-gain-map/1.0/';
 
 export interface MpfEntry {
@@ -85,6 +84,24 @@ const parseMpf = (jpeg: Buffer, segment: number): Mpf | undefined => {
   }
 };
 
+// The XMP of an image (its APP1 segments of XMP, before the image data): the namespace of the gain map in the EXIF or in a
+// comment of another image is not the gain map metadata. Empty when the segments cannot be read.
+const readXmp = (jpeg: Buffer, from: number, end: number): string => {
+  let xmp = '';
+  let at = from + 2;
+  while (at + 4 <= end && jpeg[at] === 0xff && jpeg[at + 1] !== 0xda) {
+    const length = jpeg.readUInt16BE(at + 2);
+    if (jpeg[at + 1] === 0xe1 && jpeg.toString('latin1', at + 4, at + 4 + XMP_HEADER.length) === XMP_HEADER) {
+      xmp += jpeg.toString('utf8', at + 4 + XMP_HEADER.length, Math.min(end, at + 2 + length));
+    }
+    at += 2 + length;
+  }
+  return xmp;
+};
+
+// the items (Container:Directory) the XMP of a photo lists: the photo and its gain map when it is written for two images
+const countItems = (xmp: string): number => (xmp.match(/[<\s]\w+:Semantic\b/g) ?? []).length;
+
 /**
  * Puts the JPEG of an HDR photo with more than two images in its MPF index in the form the decoders expect: the photo,
  * then its gain map, which is the image after the first one whose XMP has the gain map namespace (the other images are
@@ -117,11 +134,20 @@ export const normalizeGainMapJpeg = async (file: string): Promise<boolean> => {
       at + entry.size <= jpeg.length &&
       jpeg[at] === 0xff &&
       jpeg[at + 1] === 0xd8 &&
-      jpeg.subarray(at, at + Math.min(entry.size, XMP_SIZE)).includes(GAIN_MAP_NAMESPACE)
+      readXmp(jpeg, at, at + entry.size).includes(GAIN_MAP_NAMESPACE)
     );
   });
-  // the entries are the end of the segment: nothing else to move
-  if (!gain || mpf.entriesAt + count * MPF_ENTRY_SIZE !== segmentEnd || start(second) > jpeg.length) {
+  // Not rewritten, to leave the file as it is (the others are dropped, the upload would lose data):
+  // - the entries are not the end of the segment, or the second image starts inside the photo or after the file;
+  // - the XMP of the photo lists more than its gain map and itself (Container:Directory): it would point at images that
+  //   are gone, for the readers that follow it.
+  if (
+    !gain ||
+    mpf.entriesAt + count * MPF_ENTRY_SIZE !== segmentEnd ||
+    start(second) < Math.max(photo.size, segmentEnd) ||
+    start(second) > jpeg.length ||
+    countItems(readXmp(jpeg, 0, start(second))) > 2
+  ) {
     return false;
   }
 
