@@ -183,6 +183,20 @@ describe('backfillAvif', { timeout: 60_000 }, () => {
     expect((await sharp(path.join(dir, '4_4.avif')).metadata()).format).toBe('heif');
   });
 
+  test('an AVIF original is rebuilt from the biggest thumbnail, whatever its format', async () => {
+    const avif = await sharp('test/data/violin.jpg').avif().toBuffer();
+    fs.writeFileSync(path.join(dir, '4_4.avif'), avif);
+    await backfillAvif(active, tempStorage, { ...options, keys: ['4_4.avif'] }, log);
+    const biggest = (await sharp(path.join(dir, '4_4BI.jpg')).metadata()).width;
+    fs.rmSync(path.join(dir, '4_4.avif'));
+    // the surviving AVIF thumbnail is the smallest one
+    for (const suffix of ['BI', 'MI']) {
+      fs.rmSync(path.join(dir, `4_4${suffix}.avif`));
+    }
+    await backfillAvif(active, tempStorage, { ...options, keys: ['4_4.avif'], restoreFromThumbnail: true }, log);
+    expect((await sharp(path.join(dir, '4_4.avif')).metadata()).width).toBe(biggest);
+  });
+
   test('takes the SVG originals only when asked', async () => {
     const result = await backfillAvif(active, tempStorage, { ...options, svgOnly: true }, log);
     expect(result).toMatchObject({ scanned: 1, missing: 1, rendered: 1 });

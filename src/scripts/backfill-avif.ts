@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { backfillAvif } from '../image/backfill.js';
+import { backfillAvif, ORIGINAL } from '../image/backfill.js';
 import { log } from '../log.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
 
@@ -48,7 +48,6 @@ const positive = (name: string, value: string | undefined): number | undefined =
   return number;
 };
 
-const ORIGINAL = /^\d+_\d+\.(jpg|png|gif|svg)$/;
 const readKeys = (file: string): string[] => {
   const keys = fs
     .readFileSync(file, 'utf8')

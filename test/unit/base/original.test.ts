@@ -51,6 +51,11 @@ describe('storedSize', () => {
     expect(width / height).toBeCloseTo(12, 1);
   });
 
+  test('stays under the budget when a side is clamped to one pixel', () => {
+    expect(storedSize({ width: 1, height: 14_000_000 })).toEqual({ width: 1, height: 12_582_912 });
+    expect(storedSize({ width: 30_000_000, height: 1 })).toEqual({ width: 20_000_000, height: 1 });
+  });
+
   test('keeps the ratio and never enlarges', () => {
     const shapes: [number, number][] = [
       [9000, 6000],

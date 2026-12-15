@@ -67,7 +67,14 @@ export const createThumbnail = async (
   const avif =
     ext === '.svg' && resizedExt === '.avif' && (await isDrawing(originalPath)) ? AVIF_QUALITY_DRAWING : undefined;
   // the viewer shows the HDR photos as AVIF with their gain map (c2corg/c2c_images#1264); the SDR thumbnail if that fails
-  if (ORIGINAL_AVIF_HDR && resizedExt === '.avif' && config.suffix === 'BI' && (ext === '.jpg' || ext === '.avif')) {
+  // (only when the base is not cropped: the gain map is scaled, not cropped)
+  if (
+    ORIGINAL_AVIF_HDR &&
+    resizedExt === '.avif' &&
+    config.suffix === 'BI' &&
+    fit === 'inside' &&
+    (ext === '.jpg' || ext === '.avif')
+  ) {
     try {
       if (await hasGainMap(originalPath)) {
         await composeHdrAvif({ source: originalPath, base: image.clone(), output: resizedPath });

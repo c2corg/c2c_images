@@ -118,11 +118,12 @@ ones. Default is `0`.
 `ORIGINAL_AVIF`: `1` to store the originals of the photos as AVIF
 (c2corg/c2c_images#1264), upright, reduced to the pixel budget, with their EXIF
 (without the position nor the serial numbers) and colour profile, but not their
-XMP and IPTC: a JPEG when the AVIF is not at least 30 % smaller (an
-already well-compressed JPEG is not encoded twice), and always for the HEIC,
-WebP and TIFF uploads. An AVIF photo under the pixel budget is stored as it
-is, not encoded again: the private properties of its EXIF and XMP are blanked
-in place (the others are encoded again). A JPEG with an HDR gain map is kept as
+XMP and IPTC. A JPEG upload is stored as a JPEG when the AVIF is not at
+least 30 % smaller (an already well-compressed JPEG is not encoded twice); the
+opaque HEIC, WebP and TIFF uploads are always stored as AVIF. An AVIF photo
+under the pixel budget is stored as it is, not encoded again: the private
+properties of its EXIF and XMP are blanked in place (the others are encoded
+again). A JPEG with an HDR gain map is kept as
 it is (the encoder of sharp would drop the gain map), unless
 `ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The thumbnails of an AVIF
 original are JPEG (as for an SVG) and AVIF, with the

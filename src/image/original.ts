@@ -37,7 +37,14 @@ export const storedSize = ({ width, height }: Size): Size | undefined => {
   const scale = Math.sqrt(budget / (width * height));
   // rounded down, to stay under the budget (the epsilon against the errors of floating point)
   const reduce = (side: number): number => Math.max(1, Math.floor(side * scale + 1e-6));
-  return { width: reduce(width), height: reduce(height) };
+  const reduced = { width: reduce(width), height: reduce(height) };
+  // a side cannot go under one pixel: the other one then takes the whole budget
+  if (reduced.width === 1) {
+    reduced.height = Math.min(reduced.height, Math.floor(budget));
+  } else if (reduced.height === 1) {
+    reduced.width = Math.min(reduced.width, Math.floor(budget));
+  }
+  return reduced;
 };
 
 /**

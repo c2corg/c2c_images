@@ -81,7 +81,7 @@ const imageSize = async (file: string): Promise<{ width: number; height: number 
   return metadata.autoOrient;
 };
 
-const ORIGINAL = /^(\d+_\d+)\.(jpg|png|gif|svg|avif)$/;
+export const ORIGINAL = /^(\d+_\d+)\.(jpg|png|gif|svg|avif)$/;
 
 /**
  * Renders the missing AVIF thumbnails of the images of a storage (the active bucket), from their originals, in the
@@ -124,10 +124,7 @@ export const backfillAvif = async (
     // an AVIF original has AVIF thumbnails and JPEG base ones: the JPEG is encoded as AVIF to be stored under its key
     const candidates =
       ext === '.avif'
-        ? [
-            ...bySize.map(({ suffix }) => `${name}${suffix}.avif`),
-            ...bySize.map(({ suffix }) => thumbnailKey(key, suffix))
-          ]
+        ? bySize.flatMap(({ suffix }) => [`${name}${suffix}.avif`, thumbnailKey(key, suffix)])
         : bySize.map(({ suffix }) => `${name}${suffix}${ext}`);
     for (const thumbnail of candidates) {
       if (await active.exists(thumbnail)) {

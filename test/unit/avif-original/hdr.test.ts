@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 
 import { jpegToAvifOriginal, savesEnough } from '../../../src/image/avif-original.js';
+import { createThumbnail } from '../../../src/image/thumbnails.js';
 import type * as SharpModule from '../../../src/image/sharp.js';
 
 // every image the code opens has an HDR gain map: a JPEG of the tests cannot carry one. The gain map is a real (small)
@@ -115,6 +116,24 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(await format(file)).toBe('heif');
     expect((await sharp(file).metadata()).width).toBeLessThan(6000);
   }, 60_000);
+});
+
+describe('the BI thumbnail of a photo with a gain map', () => {
+  const thumbnail = async (name: string, fit: 'inside' | 'cover'): Promise<void> => {
+    await photo(name);
+    await createThumbnail(dir, name, { suffix: 'BI', width: 200, height: 200, fit }, '.avif');
+  };
+
+  test('is composed with the gain map when the base is not cropped', async () => {
+    await thumbnail('inside.jpg', 'inside');
+    expect(tools()).toEqual(['compose']);
+  });
+
+  test('is the SDR thumbnail when the base is cropped (the gain map would not match)', async () => {
+    await thumbnail('cover.jpg', 'cover');
+    expect(tools()).toEqual([]);
+    expect(await format(path.join(dir, 'coverBI.avif'))).toBe('heif');
+  });
 });
 
 describe('the 30 % rule', () => {

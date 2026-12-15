@@ -7,8 +7,9 @@ import { afterAll, describe, expect, test } from 'vitest';
 
 import { AVIF_GAINMAP_PATH, RESIZING_CONFIG } from '../../../src/config.js';
 import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
-import { avifHasGainMap, composeHdrAvif } from '../../../src/image/gainmap.js';
+import { avifHasGainMap, composeHdrAvif, orientAsExif } from '../../../src/image/gainmap.js';
 import { rotateImages } from '../../../src/image/rotate.js';
+import { storedSize } from '../../../src/image/original.js';
 import { openImage } from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
 
@@ -33,9 +34,9 @@ const gainMapDifference = async (avif: string, jpeg: string, angle = 0): Promise
   const png = `${avif}.gainmap.png`;
   execFileSync(AVIF_GAINMAP_PATH, ['extract', avif, png]);
   const actual = await openImage(png).greyscale().raw().toBuffer({ resolveWithObject: true });
-  const reference = (await openImage(jpeg).metadata()).gainMap?.image;
-  expect(reference).toBeDefined();
-  const expected = await openImage(reference ?? Buffer.alloc(0))
+  const { gainMap, orientation = 1 } = await openImage(jpeg).metadata();
+  expect(gainMap?.image).toBeDefined();
+  const expected = await openImage(await orientAsExif(gainMap?.image ?? Buffer.alloc(0), orientation))
     .rotate(angle)
     .greyscale()
     .resize(actual.info.width, actual.info.height, { fit: 'fill' })
@@ -52,6 +53,7 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
   test.each(photos())('%s: original, BI and rotation keep the gain map', async photo => {
     const name = path.basename(photo, path.extname(photo));
     const { autoOrient, icc, exif } = await openImage(photo).metadata();
+    const expectedSize = storedSize(autoOrient) ?? autoOrient;
     const file = path.join(dir, `${name}.jpg`);
     fs.copyFileSync(photo, file);
     expect(await jpegToAvifOriginal(file)).toBe(true);
@@ -60,7 +62,7 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
 
     expect(await avifHasGainMap(original)).toBe(true);
     const stored = await openImage(original).metadata();
-    expect([stored.width, stored.height]).toEqual([autoOrient.width, autoOrient.height]);
+    expect([stored.width, stored.height]).toEqual([expectedSize.width, expectedSize.height]);
     expect(Boolean(stored.icc)).toBe(Boolean(icc));
     expect(Boolean(stored.exif)).toBe(Boolean(exif));
     expect(await gainMapDifference(original, photo)).toBeLessThan(8);
