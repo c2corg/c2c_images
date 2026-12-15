@@ -123,6 +123,12 @@ const Env = z.object({
   // map, encoded by the avifenc of libavif 1.4 or later (AVIFENC_PATH); a JPEG as uploaded if it fails
   ORIGINAL_AVIF_HDR: flag,
   AVIFENC_PATH: z.string().default('avifenc'),
+  // libavif helper of tools/avif-gainmap.c: the HDR photos over the pixel budget, their BI thumbnail and their rotation
+  AVIF_GAINMAP_PATH: z.string().default('avif-gainmap'),
+  // limits of avifenc and of the helper: processes at the same time, and seconds each (under the 50 s of HAProxy, with
+  // the time of the SDR fallback)
+  AVIF_TOOL_CONCURRENCY: positiveInt(2),
+  AVIF_TOOL_TIMEOUT: positiveInt(30),
   GENERATE_AVIF: flag,
   GENERATE_WEBP: flag,
   // comma-separated, * for any
@@ -194,6 +200,9 @@ export const {
   ORIGINAL_AVIF,
   ORIGINAL_AVIF_HDR,
   AVIFENC_PATH,
+  AVIF_GAINMAP_PATH,
+  AVIF_TOOL_CONCURRENCY,
+  AVIF_TOOL_TIMEOUT,
   GENERATE_AVIF,
   GENERATE_WEBP,
   ALLOWED_ORIGINS,

@@ -122,21 +122,31 @@ XMP and IPTC: a JPEG when the AVIF is not at least 30 % smaller (an
 already well-compressed JPEG is not encoded twice), and always for the HEIC,
 WebP and TIFF uploads. An AVIF photo under the pixel budget is stored as it
 is, not encoded again: the private properties of its EXIF and XMP are blanked
-in place (the others are encoded again). A JPEG with an HDR gain map is kept as it is: the
-AVIF encoder would drop the gain map. PNG, SVG and GIF are as before. The
+in place (the others are encoded again). A JPEG with an HDR gain map is kept as it is (the
+encoder of sharp would drop the gain map), unless `ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The
 thumbnails of an AVIF original are JPEG (as for an SVG) and AVIF, with the
 quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
 takes seconds (`original_avif_duration_seconds`), on the upload path. Default
 is `0`. The UI and the API must accept the `.avif` originals first.
 
-`ORIGINAL_AVIF_HDR`: `1` (with `ORIGINAL_AVIF`) to store the HDR photos (a
-JPEG with a gain map, under the pixel budget) as an AVIF with their gain map,
-encoded by `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default
-`avifenc`, built in the Docker image), at `AVIF_QUALITY` and a gain map
-quality of 40, in 2 to 5 s for 12 MP. The thumbnails stay SDR. A JPEG as
-uploaded when `avifenc` fails, when the AVIF is not 30 % smaller, or when the
-photo is over the pixel budget (the reduction would drop the gain map). Default
-is `0`.
+`ORIGINAL_AVIF_HDR`: `1` (with `ORIGINAL_AVIF`) to keep the HDR photos (a JPEG
+with a gain map) HDR: stored as an AVIF with their gain map, at `AVIF_QUALITY`
+and a gain map quality of 40, in 2 to 5 s for 12 MP. Under the pixel budget and
+upright, `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default `avifenc`)
+encodes the JPEG; over the budget or turned by its EXIF orientation, sharp makes
+the upright, reduced base and gain map (at the same scale), and the helper
+`avif-gainmap` (`AVIF_GAINMAP_PATH`, `tools/avif-gainmap.c`, on the libavif
+library) encodes them. The same helper writes the BI thumbnail AVIF of an HDR
+photo with its gain map (the JPEG thumbnails stay SDR), and rotates an HDR AVIF
+original (base and gain map, a second lossy pass). Both are built in the Docker
+image. If the encoding fails, or the AVIF has no gain map (checked in its `meta`
+box), the photo is stored as an SDR one; the JPEG as uploaded when the AVIF is
+not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as the HDR AVIF
+uploads of other tools, is rotated as an SDR one. `AVIF_TOOL_CONCURRENCY`
+(default `2`): the `avifenc` and helper processes at the same time, each with 2
+threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. To
+check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
+AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `0`.
 
 `GENERATE_AVIF`: `1` to generate avif thumbnails along with jpeg/png/gif
 ones. Default is `0`.
@@ -450,8 +460,10 @@ key, address or user agent):
   `regenerated_thumbnails_total`, `rotated_images_total`,
   `reduced_originals_total` (`format`), `original_avif_total` (`outcome`:
   `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr` for an
-  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`),
-  `original_avif_duration_seconds` (`format` as uploaded);
+  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`: the photo is then stored as an SDR one),
+  `original_avif_duration_seconds` (`format` as uploaded, `jpg-hdr` and
+  `jpg-hdr-reduced` for the HDR JPEG by `avifenc` and by the helper, `rotate`;
+  also the failed encodings);
 - `thumbnail_duration_seconds` (`format`, `size`),
   `rotation_duration_seconds`, `autoorient_duration_seconds`;
 - `s3_request_duration_seconds` (`operation`, `outcome`: `ok`, `not_found`,

@@ -1,0 +1,102 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterAll, describe, expect, test } from 'vitest';
+
+import { AVIF_GAINMAP_PATH, RESIZING_CONFIG } from '../../../src/config.js';
+import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
+import { avifHasGainMap, composeHdrAvif } from '../../../src/image/gainmap.js';
+import { rotateImages } from '../../../src/image/rotate.js';
+import { openImage } from '../../../src/image/sharp.js';
+import { createThumbnail } from '../../../src/image/thumbnails.js';
+
+// The real avifenc and helper of libavif (AVIFENC_PATH, AVIF_GAINMAP_PATH: see the Dockerfile) on HDR photos (JPEG with a
+// gain map, from the phones): HDR_SAMPLES is their folder. Not part of `npm test`: npm run test:hdr
+const samples = process.env['HDR_SAMPLES'];
+const run = samples && fs.existsSync(samples) ? describe : describe.skip;
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdr-real-'));
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const photos = (): string[] =>
+  samples
+    ? fs
+        .readdirSync(samples)
+        .filter(name => /\.jpe?g$/i.test(name))
+        .map(name => path.join(samples, name))
+    : [];
+
+// mean absolute difference (of 255) between the gain map of an AVIF and the one of a JPEG, turned and resized like it
+const gainMapDifference = async (avif: string, jpeg: string, angle = 0): Promise<number> => {
+  const png = `${avif}.gainmap.png`;
+  execFileSync(AVIF_GAINMAP_PATH, ['extract', avif, png]);
+  const actual = await openImage(png).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const reference = (await openImage(jpeg).metadata()).gainMap?.image;
+  expect(reference).toBeDefined();
+  const expected = await openImage(reference ?? Buffer.alloc(0))
+    .rotate(angle)
+    .greyscale()
+    .resize(actual.info.width, actual.info.height, { fit: 'fill' })
+    .raw()
+    .toBuffer();
+  let sum = 0;
+  expected.forEach((value, index) => {
+    sum += Math.abs(value - (actual.data[index] ?? 0));
+  });
+  return sum / expected.length;
+};
+
+run('HDR photos with the real tools', { timeout: 300_000 }, () => {
+  test.each(photos())('%s: original, BI and rotation keep the gain map', async photo => {
+    const name = path.basename(photo, path.extname(photo));
+    const { autoOrient, icc, exif } = await openImage(photo).metadata();
+    const file = path.join(dir, `${name}.jpg`);
+    fs.copyFileSync(photo, file);
+    expect(await jpegToAvifOriginal(file)).toBe(true);
+    const original = path.join(dir, `${name}.avif`);
+    fs.renameSync(file, original);
+
+    expect(await avifHasGainMap(original)).toBe(true);
+    const stored = await openImage(original).metadata();
+    expect([stored.width, stored.height]).toEqual([autoOrient.width, autoOrient.height]);
+    expect(Boolean(stored.icc)).toBe(Boolean(icc));
+    expect(Boolean(stored.exif)).toBe(Boolean(exif));
+    expect(await gainMapDifference(original, photo)).toBeLessThan(8);
+
+    const bi = RESIZING_CONFIG.find(config => config.suffix === 'BI');
+    expect(bi).toBeDefined();
+    await createThumbnail(dir, `${name}.avif`, bi ?? RESIZING_CONFIG[0]!, '.avif');
+    expect(await avifHasGainMap(path.join(dir, `${name}BI.avif`))).toBe(true);
+
+    fs.mkdirSync(process.env['ACTIVE_FOLDER'] ?? '', { recursive: true });
+    fs.copyFileSync(original, path.join(process.env['ACTIVE_FOLDER'] ?? '', `${name}.avif`));
+    await rotateImages(`${name}.avif`, `${name}-r.avif`, '90');
+    const rotated = path.join(process.env['ACTIVE_FOLDER'] ?? '', `${name}-r.avif`);
+    expect(await avifHasGainMap(rotated)).toBe(true);
+    const turned = await openImage(rotated).metadata();
+    expect([turned.width, turned.height]).toEqual([stored.height, stored.width]);
+    expect(await gainMapDifference(rotated, photo, 90)).toBeLessThan(8);
+  });
+
+  test('reduced by sharp, the base and the gain map at the same scale', async () => {
+    const [photo] = photos();
+    expect(photo).toBeDefined();
+    const source = photo ?? '';
+    const { autoOrient } = await openImage(source).metadata();
+    const output = path.join(dir, 'reduced.avif');
+    await composeHdrAvif({
+      source,
+      base: openImage(source)
+        .autoOrient()
+        .resize(Math.round(autoOrient.width / 2), Math.round(autoOrient.height / 2), { fit: 'fill' })
+        .keepExif()
+        .keepIccProfile(),
+      output
+    });
+    expect(await avifHasGainMap(output)).toBe(true);
+    expect((await openImage(output).metadata()).width).toBe(Math.round(autoOrient.width / 2));
+    expect(await gainMapDifference(output, source)).toBeLessThan(8);
+  });
+});

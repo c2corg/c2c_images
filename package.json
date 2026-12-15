@@ -10,6 +10,7 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "prettier --check . && eslint . && tsc",
     "test": "vitest run --project base --project options --project avif-original",
+    "test:hdr": "vitest run --project hdr-real",
     "test:all": "vitest run",
     "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit/js-results.xml",
     "clean:incoming": "node ./dist/scripts/clean.js",

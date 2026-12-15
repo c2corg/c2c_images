@@ -39,6 +39,15 @@ export default defineConfig({
         }
       },
       {
+        // the real avifenc and helper of libavif (AVIFENC_PATH, AVIF_GAINMAP_PATH) and HDR photos (HDR_SAMPLES)
+        extends: true,
+        test: {
+          name: 'hdr-real',
+          include: ['test/unit/hdr-real/**/*.test.ts'],
+          setupFiles: ['test/environment/env-vars.hdr-real.js']
+        }
+      },
+      {
         // requires the S3 server of docker-compose.s3.yml
         extends: true,
         test: {

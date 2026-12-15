@@ -159,6 +159,30 @@ describe('backfillAvif', { timeout: 60_000 }, () => {
     expect(fs.readdirSync(tempStorage.path()).filter(file => /^(2_2|3_3)[A-Z.]/.test(file))).toEqual([]);
   });
 
+  test('an AVIF original: JPEG and AVIF thumbnails, rebuilt from its JPEG thumbnail when it is missing', async () => {
+    const avif = await sharp('test/data/violin.jpg').avif().toBuffer();
+    fs.writeFileSync(path.join(dir, '4_4.avif'), avif);
+    expect(await backfillAvif(active, tempStorage, { ...options, keys: ['4_4.avif'] }, log)).toMatchObject({
+      rendered: 1,
+      failed: 0
+    });
+    expect(files()).toEqual(expect.arrayContaining(['4_4BI.jpg', '4_4MI.jpg', '4_4SI.jpg', '4_4BI.avif']));
+    expect(files()).not.toContain('4_4BI.avif.avif');
+
+    fs.rmSync(path.join(dir, '4_4.avif'));
+    for (const suffix of ['BI', 'MI', 'SI']) {
+      fs.rmSync(path.join(dir, `4_4${suffix}.avif`));
+    }
+    const restored = await backfillAvif(
+      active,
+      tempStorage,
+      { ...options, keys: ['4_4.avif'], restoreFromThumbnail: true },
+      log
+    );
+    expect(restored).toMatchObject({ rendered: 1, restored: 1, failed: 0 });
+    expect((await sharp(path.join(dir, '4_4.avif')).metadata()).format).toBe('heif');
+  });
+
   test('takes the SVG originals only when asked', async () => {
     const result = await backfillAvif(active, tempStorage, { ...options, svgOnly: true }, log);
     expect(result).toMatchObject({ scanned: 1, missing: 1, rendered: 1 });

@@ -7,7 +7,8 @@ COPY src ./src
 RUN npm run build
 RUN npm prune --omit "dev"
 
-# avifenc of libavif 1.4 or later: encodes the HDR photos with their gain map, which sharp cannot (ORIGINAL_AVIF_HDR)
+# avifenc of libavif 1.4 or later, and the helper on its libraries: they encode the HDR photos with their gain map, which
+# sharp cannot (ORIGINAL_AVIF_HDR)
 FROM node:26-slim AS avifenc
 ARG LIBAVIF_VERSION=v1.4.1
 RUN apt-get update \
@@ -19,6 +20,9 @@ RUN git clone --depth 1 --branch ${LIBAVIF_VERSION} https://github.com/AOMediaCo
         -DAVIF_CODEC_AOM=SYSTEM -DAVIF_JPEG=SYSTEM -DAVIF_LIBXML2=SYSTEM -DAVIF_LIBYUV=SYSTEM -DAVIF_LIBSHARPYUV=SYSTEM \
         -DAVIF_BUILD_APPS=ON \
     && cmake --build /libavif-build --target avifenc
+COPY tools/avif-gainmap.c /tools/avif-gainmap.c
+RUN gcc -O2 -Wall -I/libavif/include -I/libavif/apps/shared /tools/avif-gainmap.c -o /libavif-build/avif-gainmap \
+        -L/libavif-build -lavif_apps -lavif_internal -laom -ljpeg -lpng -lxml2 -lyuv -lsharpyuv -lz -lm -lpthread -lstdc++
 
 FROM node:26-slim
 ARG VERSION
@@ -46,7 +50,7 @@ RUN apt-get update \
 # the fonts named by the SVGs of the site and not installed: the closest free ones
 COPY fonts/local.conf /etc/fonts/local.conf
 COPY --from=build /usr/bin/dumb-init /usr/bin/dumb-init
-COPY --from=avifenc /libavif-build/avifenc /usr/local/bin/avifenc
+COPY --from=avifenc /libavif-build/avifenc /libavif-build/avif-gainmap /usr/local/bin/
 WORKDIR /usr/bin/app
 COPY --from=build --chown=node:node /usr/package.json ./
 COPY --from=build --chown=node:node /usr/node_modules ./node_modules

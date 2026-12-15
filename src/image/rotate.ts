@@ -1,10 +1,12 @@
 import path from 'node:path';
 
+import { ORIGINAL_AVIF_HDR } from '../config.js';
 import { log } from '../log.js';
 import { imageRotationsHistogram } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
 
 import { writeAvifOriginal } from './avif-original.js';
+import { avifHasGainMap, composeHdrAvif } from './gainmap.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
 import { removeFromTemp } from './temp.js';
 import { baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
@@ -36,7 +38,22 @@ const rotateImage = async (file: string, rotatedFile: string, angle: number): Pr
   }
   if (ext === '.avif') {
     // a second lossy pass: an AVIF has no lossless rotation here
-    await writeAvifOriginal(openImage(file).autoOrient().rotate(angle), rotatedFile, 'avif');
+    if (ORIGINAL_AVIF_HDR && (await avifHasGainMap(file))) {
+      try {
+        // the base and the gain map turned together
+        await composeHdrAvif({
+          source: file,
+          base: openImage(file).autoOrient().rotate(angle).keepExif().keepIccProfile(),
+          output: rotatedFile,
+          angle
+        });
+        return;
+      } catch (error) {
+        // the gain map is lost, as for any file the helper cannot read
+        log.warn(error);
+      }
+    }
+    await writeAvifOriginal(openImage(file).autoOrient().rotate(angle), rotatedFile, 'rotate');
     return;
   }
   await encode(openImage(file).autoOrient().rotate(angle).keepMetadata(), ext, { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(

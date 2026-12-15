@@ -1,6 +1,4 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import { promisify } from 'node:util';
 
 import type { Sharp } from 'sharp';
 
@@ -8,13 +6,15 @@ import { AVIF_QUALITY, AVIFENC_PATH, ORIGINAL_AVIF, ORIGINAL_AVIF_HDR } from '..
 import { log } from '../log.js';
 import { promOriginalAvifCounter, promOriginalAvifDuration } from '../metrics/prometheus.js';
 
-import { storedSize } from './original.js';
+import { AVIF_SPEED, GAIN_MAP_QUALITY, avifHasGainMap, composeHdrAvif, runAvifTool } from './gainmap.js';
+import { storedSize, type Size } from './original.js';
 import { removePrivateExif, removePrivateXmp } from './private-metadata.js';
 import { encode, openImage } from './sharp.js';
 
-// A JPEG is stored as AVIF only when the AVIF is at least this smaller: an already well-compressed JPEG is kept as it
+// A JPEG is stored as AVIF only when the AVIF is at least 30 % smaller: an already well-compressed JPEG is kept as it
 // is, without a second lossy pass (c2corg/c2c_images#1264). HEIC, WebP and TIFF are converted anyway.
-export const MIN_AVIF_SAVING = 0.3;
+// integers: 70 % of 90 000 bytes is 63 000, where floating point gives a little less
+export const savesEnough = (avifBytes: number, jpegBytes: number): boolean => avifBytes * 10 <= jpegBytes * 7;
 
 /**
  * Writes an image as an AVIF original: the colour profile and the EXIF are kept (the XMP and IPTC are not: what the
@@ -28,9 +28,12 @@ export const writeAvifOriginal = async (
   { icc = true }: { icc?: boolean } = {}
 ): Promise<void> => {
   const end = promOriginalAvifDuration.startTimer({ format });
-  // `icc: false` for an image converted to sRGB: its pixels no longer are in the profile of the file
-  await encode(icc ? image.keepExif().keepIccProfile() : image.keepExif(), '.avif').toFile(output);
-  end();
+  try {
+    // `icc: false` for an image converted to sRGB: its pixels no longer are in the profile of the file
+    await encode(icc ? image.keepExif().keepIccProfile() : image.keepExif(), '.avif').toFile(output);
+  } finally {
+    end();
+  }
 };
 
 // the TIFF structure inside the EXIF block as libvips gives it ("Exif\0\0", then the TIFF header)
@@ -98,83 +101,103 @@ export const isKeptAvif = async (file: string): Promise<boolean> => {
   return !storedSize(autoOrient) && (await openImage(file).stats()).isOpaque;
 };
 
-const execFileAsync = promisify(execFile);
-
-// avifenc: speed 6 (about 3 to 5 s for 12 MP, 2 threads), the quality of the gain map (c2corg/c2c_images#1264). The
-// XMP is not kept, as for the other AVIF originals.
-const AVIFENC_SPEED = '6';
-const AVIFENC_TIMEOUT_MS = 120_000;
-const GAIN_MAP_QUALITY = '40';
-
+// avifenc: the speed of the effort of sharp (about 3 to 5 s for 12 MP, 2 threads), the quality of the gain map
+// (c2corg/c2c_images#1264). The XMP is not kept, as for the other AVIF originals.
 /**
- * Encodes a JPEG with a gain map (an HDR photo) as an AVIF with its gain map, by libavif, which sharp cannot do: its
- * EXIF and colour profile are copied. Throws when avifenc is missing or fails.
+ * Encodes a JPEG with a gain map (an HDR photo) as an AVIF with its gain map, by libavif, which sharp cannot: its
+ * EXIF (orientation turned into a rotation of the AVIF) and colour profile are copied. Throws when avifenc is missing or
+ * fails, and when the AVIF has no gain map.
  */
 export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void> => {
   const end = promOriginalAvifDuration.startTimer({ format: 'jpg-hdr' });
-  await execFileAsync(
-    AVIFENC_PATH,
-    [
+  try {
+    await runAvifTool(AVIFENC_PATH, [
       '--ignore-xmp',
       '-q',
       String(AVIF_QUALITY),
       '--qgain-map',
-      GAIN_MAP_QUALITY,
+      String(GAIN_MAP_QUALITY),
       '-s',
-      AVIFENC_SPEED,
+      String(AVIF_SPEED),
       '-j',
       '2',
       jpeg,
       output
-    ],
-    { timeout: AVIFENC_TIMEOUT_MS }
-  );
-  end();
+    ]);
+    if (!(await avifHasGainMap(output))) {
+      throw new Error('avifenc wrote no gain map.');
+    }
+  } finally {
+    end();
+  }
 };
 
 /**
- * A JPEG with a gain map, under the pixel budget, as an AVIF with its gain map (ORIGINAL_AVIF_HDR). False, the JPEG kept
- * as it is, when it is over the budget (avifenc does not reduce: the reduction would drop the gain map), when the AVIF
- * is not 30 % smaller or when the encoding fails.
+ * A JPEG with a gain map as an AVIF with its gain map (ORIGINAL_AVIF_HDR): by avifenc under the pixel budget, and by the
+ * helper over it (sharp reduces the base and the gain map). 'avif': replaced; 'kept': the AVIF is not 30 % smaller, the
+ * JPEG is kept as uploaded; 'failed': the caller stores the photo as an SDR one.
  */
-const hdrJpegToAvifOriginal = async (file: string, overBudget: boolean): Promise<boolean> => {
-  if (!ORIGINAL_AVIF_HDR || overBudget) {
-    promOriginalAvifCounter.inc({ outcome: 'hdr' });
-    return false;
-  }
+const hdrJpegToAvifOriginal = async (
+  file: string,
+  size: Size | undefined,
+  turned: boolean
+): Promise<'avif' | 'kept' | 'failed'> => {
   const avifFile = `${file}.avif`;
   try {
-    await encodeHdrAvif(file, avifFile);
+    // avifenc turns an EXIF orientation into a rotation of the AVIF (irot), which the gain map of the BI and of the
+    // rotation would not follow: the originals are upright, so sharp does it, like the reduction
+    if (size || turned) {
+      const end = promOriginalAvifDuration.startTimer({ format: 'jpg-hdr-reduced' });
+      try {
+        let base = openImage(file).autoOrient();
+        if (size) {
+          base = base.resize(size.width, size.height, { fit: 'fill' });
+        }
+        await composeHdrAvif({ source: file, base: base.keepExif().keepIccProfile(), output: avifFile });
+      } finally {
+        end();
+      }
+    } else {
+      await encodeHdrAvif(file, avifFile);
+    }
     const [jpeg, avif] = await Promise.all([fs.promises.stat(file), fs.promises.stat(avifFile)]);
-    if (avif.size > jpeg.size * (1 - MIN_AVIF_SAVING)) {
+    if (!savesEnough(avif.size, jpeg.size)) {
       promOriginalAvifCounter.inc({ outcome: 'hdr_kept' });
-      return false;
+      return 'kept';
     }
     await fs.promises.rename(avifFile, file);
     promOriginalAvifCounter.inc({ outcome: 'hdr_avif' });
-    return true;
+    return 'avif';
   } catch (error) {
     log.warn(error);
     promOriginalAvifCounter.inc({ outcome: 'hdr_failed' });
-    return false;
+    return 'failed';
   } finally {
     await fs.promises.rm(avifFile, { force: true });
   }
 };
 
 /**
- * Replaces an uploaded SDR JPEG by an AVIF, upright and reduced to the pixel budget, when the AVIF is at least
- * MIN_AVIF_SAVING smaller than the JPEG as uploaded. A JPEG with an HDR gain map is kept as it is, unless
- * ORIGINAL_AVIF_HDR (the encoder of sharp would drop the gain map). Tells whether the file is now an AVIF.
+ * Replaces an uploaded JPEG by an AVIF, upright and reduced to the pixel budget, when the AVIF is at least
+ * 30 % smaller than the JPEG as uploaded. A JPEG with an HDR gain map is kept as it is, unless
+ * ORIGINAL_AVIF_HDR (the encoder of sharp would drop the gain map); if its HDR encoding fails, it is stored as an SDR
+ * photo. Tells whether the file is now an AVIF.
  */
 export const jpegToAvifOriginal = async (file: string): Promise<boolean> => {
   if (!ORIGINAL_AVIF) {
     return false;
   }
-  const { gainMap, autoOrient } = await openImage(file).metadata();
+  const { gainMap, autoOrient, orientation = 1 } = await openImage(file).metadata();
   const size = storedSize(autoOrient);
   if (gainMap) {
-    return hdrJpegToAvifOriginal(file, !!size);
+    if (!ORIGINAL_AVIF_HDR) {
+      promOriginalAvifCounter.inc({ outcome: 'hdr' });
+      return false;
+    }
+    const outcome = await hdrJpegToAvifOriginal(file, size, orientation > 1);
+    if (outcome !== 'failed') {
+      return outcome === 'avif';
+    }
   }
   let image = openImage(file).autoOrient();
   if (size) {
@@ -184,7 +207,7 @@ export const jpegToAvifOriginal = async (file: string): Promise<boolean> => {
   try {
     await writeAvifOriginal(image, avifFile, 'jpg');
     const [jpeg, avif] = await Promise.all([fs.promises.stat(file), fs.promises.stat(avifFile)]);
-    if (avif.size > jpeg.size * (1 - MIN_AVIF_SAVING)) {
+    if (!savesEnough(avif.size, jpeg.size)) {
       promOriginalAvifCounter.inc({ outcome: 'kept' });
       return false;
     }

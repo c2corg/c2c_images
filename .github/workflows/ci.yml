@@ -65,6 +65,15 @@ jobs:
           done
           docker exec images ls -l /tmp/incoming
           test "$(docker exec images ls /tmp/incoming | wc -l)" -eq 16
+      - name: avifenc and the HDR helper
+        # libavif built with its JPEG gain map reader (libxml2): without it avifenc writes an SDR AVIF, silently
+        run: |
+          for tool in avifenc avif-gainmap; do
+            missing=$(docker exec images ldd "/usr/local/bin/$tool" | grep 'not found' || true)
+            test -z "$missing" || { echo "$tool: $missing"; exit 1; }
+          done
+          docker exec images avifenc --help | grep -q -e '--qgain-map'
+          docker exec images avif-gainmap 2>&1 | grep -q 'usage: avif-gainmap compose'
       - name: Fonts of the SVGs
         # the aliases of fonts/local.conf (a - in a name is escaped for fc-match)
         run: |
