@@ -10,15 +10,17 @@ import {
   AUTH_FAILURE_RATE_LIMIT,
   AUTO_ORIENT_ORIGINAL,
   MAX_UPLOAD_SIZE,
+  ORIGINAL_AVIF,
   TEMP_FOLDER,
   THUMBNAILS_PUBLISH_DELAY,
   UPLOAD_RATE_LIMIT
 } from '../config.js';
 import { autoOrient } from '../image/autoorient.js';
+import { isKeptAvif, jpegToAvifOriginal, removePrivateAvifMetadata } from '../image/avif-original.js';
 import { CONVERTED_FORMATS, convertImage, previewDataUrl } from '../image/convert.js';
 import { getFileFormat } from '../image/filetype.js';
 import { convertHeicToJpeg } from '../image/heic.js';
-import { describeOriginal, reduceOriginal } from '../image/original.js';
+import { describeOriginal, measureUpload, reduceOriginal } from '../image/original.js';
 import { removePrivateMetadata } from '../image/private-metadata.js';
 import { restoreImage } from '../image/restore.js';
 import { rotateImages } from '../image/rotate.js';
@@ -158,10 +160,27 @@ const upload = async (
     }
   }
 
+  if (format !== 'svg' && format !== 'heic') {
+    await measureUpload(filePath, format);
+  }
+
   // HEIC: stored as JPEG, as the browsers do not display it (only Safari)
   const uploadedFormat = format;
+  // an AVIF photo under the pixel budget is stored as it is (ORIGINAL_AVIF), without a second lossy pass: only its
+  // private metadata is edited in place. If that cannot be done, it is encoded again below.
+  let keptAvif = false;
+  if (ORIGINAL_AVIF && format === 'avif') {
+    try {
+      if (await isKeptAvif(filePath)) {
+        await removePrivateAvifMetadata(filePath);
+        keptAvif = true;
+      }
+    } catch (error) {
+      log.warn(error);
+    }
+  }
   // WebP, AVIF, TIFF, GIF: stored as JPEG, or PNG when transparent (GIF: PNG), reduced to the limits
-  if (CONVERTED_FORMATS.has(format)) {
+  if (CONVERTED_FORMATS.has(format) && !keptAvif) {
     try {
       format = await convertImage(filePath, format, `${filePath}.converted`);
       fs.renameSync(`${filePath}.converted`, filePath);
@@ -174,15 +193,26 @@ const upload = async (
   }
   if (format === 'heic') {
     try {
-      await convertHeicToJpeg(filePath, `${filePath}.jpg`);
-      fs.renameSync(`${filePath}.jpg`, filePath);
+      await convertHeicToJpeg(filePath, `${filePath}.converted`, ORIGINAL_AVIF);
+      fs.renameSync(`${filePath}.converted`, filePath);
     } catch (error) {
       log.warn(error);
-      fs.rmSync(`${filePath}.jpg`, { force: true });
+      fs.rmSync(`${filePath}.converted`, { force: true });
       promRefusedUploadsCounter.inc({ reason: 'format' });
       throw createHttpError(400, 'Unsupported image format.');
     }
-    format = 'jpg';
+    format = ORIGINAL_AVIF ? 'avif' : 'jpg';
+  }
+  // a JPEG photo: stored as AVIF when that is clearly smaller (ORIGINAL_AVIF), upright and reduced to the budget
+  if (format === 'jpg' && uploadedFormat === 'jpg') {
+    try {
+      if (await jpegToAvifOriginal(filePath)) {
+        format = 'avif';
+      }
+    } catch (error) {
+      // the JPEG is stored as uploaded
+      log.warn(error);
+    }
   }
 
   // rename with 'official' extension
@@ -202,6 +232,9 @@ const upload = async (
     }
     // the original is public: without the position where it was taken nor the serial number and owner of the camera
     await removePrivateMetadata(tempStorage.path(originalKey), format);
+    if (format === 'avif') {
+      await removePrivateAvifMetadata(tempStorage.path(originalKey));
+    }
     // the image document takes its size from the original as stored (SVG: the size of the drawing, from the UI)
     stored = format === 'svg' ? {} : await describeOriginal(tempStorage.path(originalKey));
     // for the UI, when the browser cannot decode the file

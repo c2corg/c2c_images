@@ -29,10 +29,12 @@ The original image uploaded by the user is:
 
 - optionally rotated according to the EXIF orientation value;
 - converted when it is not JPEG, PNG or SVG (see below);
-- reduced when over the limits of the originals (all but SVG): 3072 px on the
-  long side; panoramas (long side over twice the short side) 2048 px on the
-  short side and 16 megapixels at most. The UI reduces the images before the
-  upload: this is for the other clients;
+- reduced when over the pixel budget of the originals (all but SVG): a height
+  of 3072 px for a landscape, which is at least 12.6 megapixels (4096x3072, so
+  the 12 megapixels photos of the phones are kept, in both orientations) and at
+  most 20 megapixels (panoramas). The UI reduces the images before the upload
+  (at 16.7 megapixels at most, the limit of the canvas of Safari): this is for
+  the other clients;
 - a JPEG or PNG keeps its metadata (date, camera, artist, copyright), but not
   the position where it was taken (GPS, also in XMP), the serial numbers nor
   the owner of the camera (nor the maker notes, which hold serial numbers): the
@@ -113,6 +115,41 @@ EXIF orientation. Default is `0`.
 `GENERATE_WEBP`: `1` to generate webp thumbnails along with jpeg/png/gif
 ones. Default is `0`.
 
+`ORIGINAL_AVIF`: `1` to store the originals of the photos as AVIF
+(c2corg/c2c_images#1264), upright, reduced to the pixel budget, with their EXIF
+(without the position nor the serial numbers) and colour profile, but not their
+XMP and IPTC. A JPEG upload is stored as a JPEG when the AVIF is not at
+least 30 % smaller (an already well-compressed JPEG is not encoded twice); the
+opaque HEIC, WebP and TIFF uploads are always stored as AVIF. An AVIF photo
+under the pixel budget is stored as it is, not encoded again: the private
+properties of its EXIF and XMP are blanked in place (the others are encoded
+again). A JPEG with an HDR gain map is kept as
+it is (the encoder of sharp would drop the gain map), unless
+`ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The thumbnails of an AVIF
+original are JPEG (as for an SVG) and AVIF, with the
+quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
+takes seconds (`original_avif_duration_seconds`), on the upload path. Default
+is `0`. The UI and the API must accept the `.avif` originals first.
+
+`ORIGINAL_AVIF_HDR`: `1` (with `ORIGINAL_AVIF`) to keep the HDR photos (a JPEG
+with a gain map) HDR: stored as an AVIF with their gain map, at `AVIF_QUALITY`
+and a gain map quality of 40, in 2 to 5 s for 12 MP. Under the pixel budget and
+upright, `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default `avifenc`)
+encodes the JPEG; over the budget or turned by its EXIF orientation, sharp makes
+the upright, reduced base and gain map (at the same scale), and the helper
+`avif-gainmap` (`AVIF_GAINMAP_PATH`, `tools/avif-gainmap.c`, on the libavif
+library) encodes them. The same helper writes the BI thumbnail AVIF of an HDR
+photo with its gain map (the JPEG thumbnails stay SDR), and rotates an HDR AVIF
+original (base and gain map, a second lossy pass). Both are built in the Docker
+image. If the encoding fails, or the AVIF has no gain map (checked in its `meta`
+box), the photo is stored as an SDR one; the JPEG as uploaded when the AVIF is
+not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as the HDR AVIF
+uploads of other tools, is rotated as an SDR one. `AVIF_TOOL_CONCURRENCY`
+(default `2`): the `avifenc` and helper processes at the same time, each with 2
+threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. To
+check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
+AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `0`.
+
 `GENERATE_AVIF`: `1` to generate avif thumbnails along with jpeg/png/gif
 ones. Default is `0`.
 
@@ -146,7 +183,7 @@ Default is `20971520` (20 MiB).
 `MAX_IMAGE_PIXELS`: Maximum width x height x frames of an uploaded image
 (400 above), against decompression bombs. Default is `100000000` (100
 megapixels: large panoramas and the high resolution modes of the phones; the
-originals are reduced to 16 megapixels at most). The images already stored
+originals are reduced to 20 megapixels at most). The images already stored
 are processed up to 16383² pixels, the limit of libvips.
 
 `MAX_HEIC_PIXELS`: Maximum width x height of an uploaded HEIC (400 above).
@@ -233,14 +270,14 @@ Supported file formats are:
 - jpeg
 - png
 - svg
-- heic (HEIF with HEVC images): stored as jpeg, upright, in sRGB, with its
-  EXIF. The prebuilt libvips of sharp does not decode HEVC (patents): the
-  image is decoded by libheif and libde265 compiled to WebAssembly
+- heic (HEIF with HEVC images): stored as jpeg (avif with `ORIGINAL_AVIF`),
+  upright, in sRGB, with its EXIF. The prebuilt libvips of sharp does not decode
+  HEVC (patents): the image is decoded by libheif and libde265 compiled to WebAssembly
   ([heic-decode](https://github.com/catdad-experiments/heic-decode)), in a
   worker thread, one conversion at a time.
-- webp, avif, tiff: stored as jpeg, or png when they have transparency, with
-  their EXIF and colour profile (CMYK converted to sRGB). AVIF upright (libvips
-  applies its rotation).
+- webp, avif, tiff: stored as jpeg (avif with `ORIGINAL_AVIF`), or png when
+  they have transparency, with their EXIF and colour profile (CMYK converted to
+  sRGB). AVIF upright (libvips applies its rotation).
 - gif: stored as png (drawings, screenshots).
 
 Animated images (gif, webp, avif sequences) and multi-page tiff are refused.
@@ -415,13 +452,21 @@ key, address or user agent):
 
 - `http_request_duration_seconds` (`method`, `route`, `code`): `route` is the
   route pattern, `unmatched` for unknown paths;
-- `uploaded_images_total` (`format`), `refused_uploads_total` (`reason`:
+- `uploaded_images_total` (`format`), `uploaded_image_megapixels` (histogram,
+  `format`, `hdr`: the size of the uploads as received, with a gain map or
+  not; not SVG nor HEIC), `refused_uploads_total` (`reason`:
   `format`, `svg`, `size`, `pixels`, `rate`), `rate_limited_requests_total`
   (`route`);
 - `published_images_total`, `unpublished_thumbnails_total`,
   `deleted_images_total`, `restored_images_total`,
   `regenerated_thumbnails_total`, `rotated_images_total`,
-  `reduced_originals_total` (`format`);
+  `reduced_originals_total` (`format`), `original_avif_total` (`outcome`:
+  `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr` for an
+  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`: the photo is then stored
+  as an SDR one),
+  `original_avif_duration_seconds` (`format` as uploaded, `jpg-hdr` and
+  `jpg-hdr-reduced` for the HDR JPEG by `avifenc` and by the helper, `rotate`;
+  also the failed encodings);
 - `thumbnail_duration_seconds` (`format`, `size`),
   `rotation_duration_seconds`, `autoorient_duration_seconds`;
 - `s3_request_duration_seconds` (`operation`, `outcome`: `ok`, `not_found`,

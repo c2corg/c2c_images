@@ -117,6 +117,18 @@ const Env = z.object({
   // the same size, a little less faithful (PSNR -0.1 to -0.5 dB) (#1201)
   AVIF_EFFORT: z.coerce.number().int().min(0).max(9).default(3),
   AUTO_ORIENT_ORIGINAL: flag,
+  // store the originals as AVIF when that is clearly smaller (c2corg/c2c_images#1264); HEIC, WebP and TIFF always
+  ORIGINAL_AVIF: flag,
+  // with ORIGINAL_AVIF: also store the HDR photos (JPEG with a gain map, under the pixel budget) as AVIF with their gain
+  // map, encoded by the avifenc of libavif 1.4 or later (AVIFENC_PATH); a JPEG as uploaded if it fails
+  ORIGINAL_AVIF_HDR: flag,
+  AVIFENC_PATH: z.string().default('avifenc'),
+  // libavif helper of tools/avif-gainmap.c: the HDR photos over the pixel budget, their BI thumbnail and their rotation
+  AVIF_GAINMAP_PATH: z.string().default('avif-gainmap'),
+  // limits of avifenc and of the helper: processes at the same time, and seconds each (under the 50 s of HAProxy, with
+  // the time of the SDR fallback)
+  AVIF_TOOL_CONCURRENCY: positiveInt(2),
+  AVIF_TOOL_TIMEOUT: positiveInt(30),
   GENERATE_AVIF: flag,
   GENERATE_WEBP: flag,
   // comma-separated, * for any
@@ -185,6 +197,12 @@ export const {
   WEBP_QUALITY,
   AVIF_EFFORT,
   AUTO_ORIENT_ORIGINAL,
+  ORIGINAL_AVIF,
+  ORIGINAL_AVIF_HDR,
+  AVIFENC_PATH,
+  AVIF_GAINMAP_PATH,
+  AVIF_TOOL_CONCURRENCY,
+  AVIF_TOOL_TIMEOUT,
   GENERATE_AVIF,
   GENERATE_WEBP,
   ALLOWED_ORIGINS,

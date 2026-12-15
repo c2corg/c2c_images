@@ -7,6 +7,23 @@ COPY src ./src
 RUN npm run build
 RUN npm prune --omit "dev"
 
+# avifenc of libavif 1.4 or later, and the helper on its libraries: they encode the HDR photos with their gain map, which
+# sharp cannot (ORIGINAL_AVIF_HDR)
+FROM node:26-slim AS avifenc
+ARG LIBAVIF_VERSION=v1.4.1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        git ca-certificates cmake ninja-build g++ nasm pkg-config \
+        libaom-dev libjpeg-dev libxml2-dev libpng-dev libyuv-dev libsharpyuv-dev
+RUN git clone --depth 1 --branch ${LIBAVIF_VERSION} https://github.com/AOMediaCodec/libavif /libavif \
+    && cmake -S /libavif -B /libavif-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+        -DAVIF_CODEC_AOM=SYSTEM -DAVIF_JPEG=SYSTEM -DAVIF_LIBXML2=SYSTEM -DAVIF_LIBYUV=SYSTEM -DAVIF_LIBSHARPYUV=SYSTEM \
+        -DAVIF_BUILD_APPS=ON \
+    && cmake --build /libavif-build --target avifenc
+COPY tools/avif-gainmap.c /tools/avif-gainmap.c
+RUN gcc -O2 -Wall -I/libavif/include -I/libavif/apps/shared /tools/avif-gainmap.c -o /libavif-build/avif-gainmap \
+        -L/libavif-build -lavif_apps -lavif_internal -laom -ljpeg -lpng -lxml2 -lyuv -lsharpyuv -lz -lm -lpthread -lstdc++
+
 FROM node:26-slim
 ARG VERSION
 ENV npm_package_version=${VERSION}
@@ -27,11 +44,13 @@ RUN apt-get update \
         fonts-crosextra-carlito \
         fonts-crosextra-caladea \
         fonts-comic-neue \
+        libaom3 libjpeg62-turbo libxml2 libpng16-16t64 libyuv0 libsharpyuv0 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 # the fonts named by the SVGs of the site and not installed: the closest free ones
 COPY fonts/local.conf /etc/fonts/local.conf
 COPY --from=build /usr/bin/dumb-init /usr/bin/dumb-init
+COPY --from=avifenc /libavif-build/avifenc /libavif-build/avif-gainmap /usr/local/bin/
 WORKDIR /usr/bin/app
 COPY --from=build --chown=node:node /usr/package.json ./
 COPY --from=build --chown=node:node /usr/node_modules ./node_modules

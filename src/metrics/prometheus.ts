@@ -62,6 +62,30 @@ export const promUploadedImagesCounter = new Counter({
   labelNames: ['format'] as const
 });
 
+// The size of the uploads as received (before any conversion or reduction), to follow the effect of the pixel budget of
+// the originals (c2corg/c2c_images#1264) and the share of the HDR photos (a gain map): by format as uploaded, hdr "true"
+// or "false". The UI reduces the photos over the budget before the upload, and drops their gain map: what is counted
+// is what the clients send. Not for SVG (a drawing) nor HEIC (not read before its conversion).
+export const promUploadedMegapixelsHistogram = new Histogram({
+  name: `${PREFIX}uploaded_image_megapixels`,
+  help: 'Megapixels of the uploaded images as received, by format and presence of an HDR gain map',
+  labelNames: ['format', 'hdr'] as const,
+  buckets: [1, 2, 4, 8, 12.6, 16, 20, 32, 50, 100]
+});
+
+export const promOriginalAvifDuration = new Histogram({
+  name: `${PREFIX}original_avif_duration_seconds`,
+  help: 'Duration of the AVIF encoding of the originals (upload path), by source format as uploaded',
+  labelNames: ['format'] as const,
+  buckets: [0.5, 1, 2, 3, 5, 8, 13, 21, 34, 60]
+});
+
+export const promOriginalAvifCounter = new Counter({
+  name: `${PREFIX}original_avif_total`,
+  help: 'JPEG uploads, by outcome: avif (stored as AVIF), kept (the AVIF saved too little, the JPEG is stored), hdr (JPEG with a gain map: kept), hdr_avif, hdr_kept, hdr_failed (ORIGINAL_AVIF_HDR)',
+  labelNames: ['outcome'] as const
+});
+
 // format: not an accepted image; svg: not a well-formed SVG; size: over MAX_UPLOAD_SIZE; pixels: over MAX_IMAGE_PIXELS,
 // MAX_HEIC_PIXELS or MAX_SVG_IMAGE_PIXELS (embedded images); rate: over UPLOAD_RATE_LIMIT
 export const promRefusedUploadsCounter = new Counter({

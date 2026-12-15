@@ -82,14 +82,15 @@ describe('HEIC', () => {
     expectColour(await pixel(jpeg, 160, 150), BODY);
   });
 
-  // 4000x3000 as stored, a band of 300 px at the top, EXIF Orientation 6 without irot
-  test('reduces a HEIC over the limits, after its rotation', async () => {
+  // 4000x3000 as stored, a band of 300 px at the top, EXIF Orientation 6 without irot: 3000x4000 once rotated, which is
+  // under the budget of a portrait (4096x3072 pixels), so it is not reduced. No fixture is over the budget.
+  test('rotates a large HEIC, and keeps it under the budget', async () => {
     const jpeg = await convert('heic-large-exif');
     const { width, height, orientation = 1 } = await sharp(jpeg).metadata();
-    expect({ width, height, orientation }).toEqual({ width: 2304, height: 3072, orientation: 1 });
+    expect({ width, height, orientation }).toEqual({ width: 3000, height: 4000, orientation: 1 });
     // rotated clockwise: the band is on the right
-    expectColour(await pixel(jpeg, 2250, 1500), [40, 60, 200]);
-    expectColour(await pixel(jpeg, 1000, 1500), [200, 100, 50]);
+    expectColour(await pixel(jpeg, 2850, 2000), [40, 60, 200]);
+    expectColour(await pixel(jpeg, 1000, 2000), [200, 100, 50]);
   });
 
   test('converts several images at a time', async () => {

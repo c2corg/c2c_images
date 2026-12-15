@@ -7,9 +7,11 @@ import sharp from 'sharp';
 import { RESIZING_CONFIG } from '../config.js';
 import type { LocalStorage, Storage } from '../storage/storage.js';
 
+import { writeAvifOriginal } from './avif-original.js';
+import { openImage } from './sharp.js';
 import { checkEmbeddedImages, sanitizeSvg } from './svg.js';
 import { removeFromTemp } from './temp.js';
-import { createThumbnail } from './thumbnails.js';
+import { createThumbnail, thumbnailKey } from './thumbnails.js';
 
 export interface BackfillOptions {
   /** resume after this key (the last original of the previous run) */
@@ -79,7 +81,7 @@ const imageSize = async (file: string): Promise<{ width: number; height: number 
   return metadata.autoOrient;
 };
 
-const ORIGINAL = /^(\d+_\d+)\.(jpg|png|gif|svg)$/;
+export const ORIGINAL = /^(\d+_\d+)\.(jpg|png|gif|svg|avif)$/;
 
 /**
  * Renders the missing AVIF thumbnails of the images of a storage (the active bucket), from their originals, in the
@@ -119,11 +121,20 @@ export const backfillAvif = async (
       throw new Error('An SVG original cannot be rebuilt from its JPEG thumbnails');
     }
     const bySize = [...RESIZING_CONFIG].sort((a, b) => b.width * b.height - a.width * a.height);
-    for (const { suffix } of bySize) {
-      const thumbnail = `${name}${suffix}${ext}`;
+    // an AVIF original has AVIF thumbnails and JPEG base ones: the JPEG is encoded as AVIF to be stored under its key
+    const candidates =
+      ext === '.avif'
+        ? bySize.flatMap(({ suffix }) => [`${name}${suffix}.avif`, thumbnailKey(key, suffix)])
+        : bySize.map(({ suffix }) => `${name}${suffix}${ext}`);
+    for (const thumbnail of candidates) {
       if (await active.exists(thumbnail)) {
         await active.copy(thumbnail, temp);
-        await fs.promises.rename(temp.path(thumbnail), temp.path(key));
+        if (ext === '.avif' && thumbnail.endsWith('.jpg')) {
+          await writeAvifOriginal(openImage(temp.path(thumbnail)), temp.path(key), 'jpg');
+          await fs.promises.rm(temp.path(thumbnail), { force: true });
+        } else {
+          await fs.promises.rename(temp.path(thumbnail), temp.path(key));
+        }
         return thumbnail;
       }
     }
@@ -162,11 +173,11 @@ export const backfillAvif = async (
       for (const config of RESIZING_CONFIG) {
         // a truncated original rendered as browsers show it (#1218)
         await createThumbnail(dir, key, config, '.avif', { truncated: true });
-        keys.push(`${path.parse(key).name}${config.suffix}.avif`);
+        keys.push(thumbnailKey(key, config.suffix, '.avif'));
         // the JPEG thumbnails of SVGs always: today's rendering is better (sanitizer, fonts, framing; #1199)
         if (!restoredFrom && (ext === '.svg' || (options.reencodeJpeg && ext === '.jpg') || options.keys)) {
           await createThumbnail(dir, key, config, undefined, { truncated: true });
-          keys.push(`${path.parse(key).name}${config.suffix}${ext === '.svg' ? '.jpg' : ext}`);
+          keys.push(thumbnailKey(key, config.suffix));
         }
       }
       await Promise.all(keys.map(async thumbnail => temp.move(thumbnail, active)));

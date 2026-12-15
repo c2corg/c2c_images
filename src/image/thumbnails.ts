@@ -1,16 +1,24 @@
 import path from 'node:path';
 
-import { AVIF_QUALITY_DRAWING, GENERATE_AVIF, GENERATE_WEBP, RESIZING_CONFIG, type ResizeConfig } from '../config.js';
+import {
+  AVIF_QUALITY_DRAWING,
+  GENERATE_AVIF,
+  GENERATE_WEBP,
+  ORIGINAL_AVIF_HDR,
+  RESIZING_CONFIG,
+  type ResizeConfig
+} from '../config.js';
 import { log } from '../log.js';
 import { imageGenerationsHistogram } from '../metrics/prometheus.js';
 
+import { composeHdrAvif, hasGainMap } from './gainmap.js';
 import { encode, openImage } from './sharp.js';
 import { isDrawing } from './svg.js';
 
-// the thumbnails of an SVG are JPEG, the others keep the format of the image unless asked
-const thumbnailKey = (key: string, suffix: string, format?: string): string => {
+// the thumbnails of an SVG or of an AVIF original (a photo) are JPEG, the others keep the format of the image unless asked
+export const thumbnailKey = (key: string, suffix: string, format?: string): string => {
   const { ext, name } = path.parse(key);
-  return `${name}${suffix}${format ?? (ext === '.svg' ? '.jpg' : ext)}`;
+  return `${name}${suffix}${format ?? (ext === '.svg' || ext === '.avif' ? '.jpg' : ext)}`;
 };
 
 const modernFormats = (): string[] => [...(GENERATE_AVIF ? ['.avif'] : []), ...(GENERATE_WEBP ? ['.webp'] : [])];
@@ -58,6 +66,25 @@ export const createThumbnail = async (
   // the AVIF of an SVG drawing keeps its lines and text sharp (#1198)
   const avif =
     ext === '.svg' && resizedExt === '.avif' && (await isDrawing(originalPath)) ? AVIF_QUALITY_DRAWING : undefined;
+  // the viewer shows the HDR photos as AVIF with their gain map (c2corg/c2c_images#1264); the SDR thumbnail if that fails
+  // (only when the base is not cropped: the gain map is scaled, not cropped)
+  if (
+    ORIGINAL_AVIF_HDR &&
+    resizedExt === '.avif' &&
+    config.suffix === 'BI' &&
+    fit === 'inside' &&
+    (ext === '.jpg' || ext === '.avif')
+  ) {
+    try {
+      if (await hasGainMap(originalPath)) {
+        await composeHdrAvif({ source: originalPath, base: image.clone(), output: resizedPath });
+        end();
+        return;
+      }
+    } catch (error) {
+      log.warn(error);
+    }
+  }
   await encode(image, resizedExt, avif ? { avif } : {}).toFile(resizedPath);
   end();
 };

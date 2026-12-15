@@ -125,10 +125,10 @@ describe('convertImage', () => {
   });
 
   test('reduces an image over the limits', async () => {
-    const tiff = await image('large.tiff', { width: 4000, height: 3000 }, s => s.tiff({ compression: 'deflate' }));
+    const tiff = await image('large.tiff', { width: 6000, height: 4000 }, s => s.tiff({ compression: 'deflate' }));
     const { output } = await convert(tiff);
     const { width, height } = await sharp(output).metadata();
-    expect({ width, height }).toEqual({ width: 3072, height: 2304 });
+    expect({ width, height }).toEqual({ width: 4608, height: 3072 });
   });
 });
 

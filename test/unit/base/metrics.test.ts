@@ -48,6 +48,13 @@ describe('metrics', () => {
     expect(await metricValue(metrics.promUploadedImagesCounter, { format: 'png' })).toBe(before + 1);
   });
 
+  test('uploaded megapixels, by format and HDR', async () => {
+    const labels = { format: 'png', hdr: 'false' };
+    const before = await metricValue(metrics.promUploadedMegapixelsHistogram, labels);
+    expect((await request(app).post('/upload').attach('file', 'test/data/piano.png')).status).toBe(200);
+    expect(await metricValue(metrics.promUploadedMegapixelsHistogram, labels)).toBe(before + 1);
+  });
+
   test('the counter of unpublished thumbnails has no labels', async () => {
     const before = await metricValue(metrics.promPublishedThumbnailsErrorCounter);
     metrics.promPublishedThumbnailsErrorCounter.inc(2);
