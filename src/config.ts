@@ -56,6 +56,8 @@ const quality = (defaultValue: number): z.ZodDefault<z.ZodCoercedNumber> =>
   z.coerce.number().int().min(1).max(100).default(defaultValue);
 // 1, true, yes, on, y, enabled or their opposites, case-insensitive
 const flag = z.stringbool().default(false);
+// for the features that ship on: `0` turns them off
+const flagOn = z.stringbool().default(true);
 
 const Storage = z.discriminatedUnion('STORAGE_BACKEND', [
   z.object({
@@ -117,11 +119,12 @@ const Env = z.object({
   // the same size, a little less faithful (PSNR -0.1 to -0.5 dB) (#1201)
   AVIF_EFFORT: z.coerce.number().int().min(0).max(9).default(3),
   AUTO_ORIENT_ORIGINAL: flag,
-  // store the originals as AVIF when that is clearly smaller (c2corg/c2c_images#1264); HEIC, WebP and TIFF always
-  ORIGINAL_AVIF: flag,
+  // store the originals as AVIF when that is clearly smaller (c2corg/c2c_images#1264); HEIC, WebP and TIFF always.
+  // On by default: the UI and the API must accept the .avif originals first, or the deployment sets it to 0
+  ORIGINAL_AVIF: flagOn,
   // with ORIGINAL_AVIF: also store the HDR photos (JPEG with a gain map, under the pixel budget) as AVIF with their gain
   // map, encoded by the avifenc of libavif 1.4 or later (AVIFENC_PATH); a JPEG as uploaded if it fails
-  ORIGINAL_AVIF_HDR: flag,
+  ORIGINAL_AVIF_HDR: flagOn,
   AVIFENC_PATH: z.string().default('avifenc'),
   // libavif helper of tools/avif-gainmap.c: the HDR photos over the pixel budget, their BI thumbnail and their rotation
   AVIF_GAINMAP_PATH: z.string().default('avif-gainmap'),

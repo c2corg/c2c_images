@@ -21,6 +21,8 @@ describe('configuration', () => {
       TRUST_PROXY: 'loopback, uniquelocal',
       CACHE_CONTROL: 'public, max-age=3600',
       GENERATE_WEBP: false,
+      ORIGINAL_AVIF: true,
+      ORIGINAL_AVIF_HDR: true,
       ALLOWED_ORIGINS: ['*'],
       THUMBNAILS_PUBLISH_DELAY: 20000,
       JPEG_QUALITY: 82,
@@ -34,6 +36,17 @@ describe('configuration', () => {
       STORAGE: { STORAGE_BACKEND: 'local', INCOMING_FOLDER: '/in', ACTIVE_FOLDER: '/act' }
     });
     expect(config.RESIZING_CONFIG.map(({ suffix }) => suffix)).toEqual(['BI', 'MI', 'SI']);
+  });
+
+  test('the AVIF originals are on unless a deployment turns them off', () => {
+    expect(parseEnv({ ...local, ORIGINAL_AVIF: '', ORIGINAL_AVIF_HDR: '' })).toMatchObject({
+      ORIGINAL_AVIF: true,
+      ORIGINAL_AVIF_HDR: true
+    });
+    expect(parseEnv({ ...local, ORIGINAL_AVIF: '0', ORIGINAL_AVIF_HDR: '0' })).toMatchObject({
+      ORIGINAL_AVIF: false,
+      ORIGINAL_AVIF_HDR: false
+    });
   });
 
   test('an empty variable is an unset one', () => {
