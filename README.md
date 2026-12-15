@@ -115,8 +115,9 @@ EXIF orientation. Default is `0`.
 `GENERATE_WEBP`: `1` to generate webp thumbnails along with jpeg/png/gif
 ones. Default is `0`.
 
-`ORIGINAL_AVIF`: `1` to store the originals of the photos as AVIF
-(c2corg/c2c_images#1264), upright, reduced to the pixel budget, with their EXIF
+`ORIGINAL_AVIF`: on by default (c2corg/c2c_images#1264), `0` to store the
+originals as before. The originals of the photos are stored as AVIF, upright,
+reduced to the pixel budget, with their EXIF
 (without the position nor the serial numbers) and colour profile, but not their
 XMP and IPTC. A JPEG upload is stored as a JPEG when the AVIF is not at
 least 30 % smaller (an already well-compressed JPEG is not encoded twice); the
@@ -129,11 +130,12 @@ it is (the encoder of sharp would drop the gain map), unless
 original are JPEG (as for an SVG) and AVIF, with the
 quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
 takes seconds (`original_avif_duration_seconds`), on the upload path. Default
-is `0`. The UI and the API must accept the `.avif` originals first.
+is `1`. Set `0` while the UI or the API do not accept the `.avif` originals.
 
-`ORIGINAL_AVIF_HDR`: `1` (with `ORIGINAL_AVIF`) to keep the HDR photos (a JPEG
-with a gain map) HDR: stored as an AVIF with their gain map, at `AVIF_QUALITY`
-and a gain map quality of 40, in 2 to 5 s for 12 MP. Under the pixel budget and
+`ORIGINAL_AVIF_HDR`: on by default (with `ORIGINAL_AVIF`), `0` to drop the gain
+map of the HDR photos. A JPEG with a gain map is stored as an AVIF with its gain
+map, at `AVIF_QUALITY` and a gain map quality of 40, in 2 to 5 s for 12 MP.
+Under the pixel budget and
 upright, `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default `avifenc`)
 encodes the JPEG; over the budget or turned by its EXIF orientation, sharp makes
 the upright, reduced base and gain map (at the same scale), and the helper
@@ -148,7 +150,7 @@ uploads of other tools, is rotated as an SDR one. `AVIF_TOOL_CONCURRENCY`
 (default `2`): the `avifenc` and helper processes at the same time, each with 2
 threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. To
 check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
-AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `0`.
+AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `1`.
 
 `GENERATE_AVIF`: `1` to generate avif thumbnails along with jpeg/png/gif
 ones. Default is `0`.
