@@ -82,7 +82,7 @@ export const promOriginalAvifDuration = new Histogram({
 
 export const promOriginalAvifCounter = new Counter({
   name: `${PREFIX}original_avif_total`,
-  help: 'JPEG uploads, by outcome: avif (stored as AVIF), kept (the AVIF saved too little, the JPEG is stored), hdr (JPEG with a gain map: kept)',
+  help: 'JPEG uploads, by outcome: avif (stored as AVIF), kept (the AVIF saved too little, the JPEG is stored), hdr (JPEG with a gain map: kept), hdr_avif, hdr_kept, hdr_failed (ORIGINAL_AVIF_HDR)',
   labelNames: ['outcome'] as const
 });
 

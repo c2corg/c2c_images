@@ -129,6 +129,15 @@ quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
 takes seconds (`original_avif_duration_seconds`), on the upload path. Default
 is `0`. The UI and the API must accept the `.avif` originals first.
 
+`ORIGINAL_AVIF_HDR`: `1` (with `ORIGINAL_AVIF`) to store the HDR photos (a
+JPEG with a gain map, under the pixel budget) as an AVIF with their gain map,
+encoded by `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default
+`avifenc`, built in the Docker image), at `AVIF_QUALITY` and a gain map
+quality of 40, in 2 to 5 s for 12 MP. The thumbnails stay SDR. A JPEG as
+uploaded when `avifenc` fails, when the AVIF is not 30 % smaller, or when the
+photo is over the pixel budget (the reduction would drop the gain map). Default
+is `0`.
+
 `GENERATE_AVIF`: `1` to generate avif thumbnails along with jpeg/png/gif
 ones. Default is `0`.
 
@@ -440,7 +449,8 @@ key, address or user agent):
   `deleted_images_total`, `restored_images_total`,
   `regenerated_thumbnails_total`, `rotated_images_total`,
   `reduced_originals_total` (`format`), `original_avif_total` (`outcome`:
-  `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr`),
+  `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr` for an
+  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`),
   `original_avif_duration_seconds` (`format` as uploaded);
 - `thumbnail_duration_seconds` (`format`, `size`),
   `rotation_duration_seconds`, `autoorient_duration_seconds`;

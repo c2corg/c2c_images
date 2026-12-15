@@ -119,6 +119,10 @@ const Env = z.object({
   AUTO_ORIENT_ORIGINAL: flag,
   // store the originals as AVIF when that is clearly smaller (c2corg/c2c_images#1264); HEIC, WebP and TIFF always
   ORIGINAL_AVIF: flag,
+  // with ORIGINAL_AVIF: also store the HDR photos (JPEG with a gain map, under the pixel budget) as AVIF with their gain
+  // map, encoded by the avifenc of libavif 1.4 or later (AVIFENC_PATH); a JPEG as uploaded if it fails
+  ORIGINAL_AVIF_HDR: flag,
+  AVIFENC_PATH: z.string().default('avifenc'),
   GENERATE_AVIF: flag,
   GENERATE_WEBP: flag,
   // comma-separated, * for any
@@ -188,6 +192,8 @@ export const {
   AVIF_EFFORT,
   AUTO_ORIENT_ORIGINAL,
   ORIGINAL_AVIF,
+  ORIGINAL_AVIF_HDR,
+  AVIFENC_PATH,
   GENERATE_AVIF,
   GENERATE_WEBP,
   ALLOWED_ORIGINS,
