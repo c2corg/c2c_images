@@ -16,7 +16,7 @@ import {
   UPLOAD_RATE_LIMIT
 } from '../config.js';
 import { autoOrient } from '../image/autoorient.js';
-import { jpegToAvifOriginal, removePrivateAvifMetadata } from '../image/avif-original.js';
+import { isKeptAvif, jpegToAvifOriginal, removePrivateAvifMetadata } from '../image/avif-original.js';
 import { CONVERTED_FORMATS, convertImage, previewDataUrl } from '../image/convert.js';
 import { getFileFormat } from '../image/filetype.js';
 import { convertHeicToJpeg } from '../image/heic.js';
@@ -166,8 +166,21 @@ const upload = async (
 
   // HEIC: stored as JPEG, as the browsers do not display it (only Safari)
   const uploadedFormat = format;
+  // an AVIF photo under the pixel budget is stored as it is (ORIGINAL_AVIF), without a second lossy pass: only its
+  // private metadata is edited in place. If that cannot be done, it is encoded again below.
+  let keptAvif = false;
+  if (ORIGINAL_AVIF && format === 'avif') {
+    try {
+      if (await isKeptAvif(filePath)) {
+        await removePrivateAvifMetadata(filePath);
+        keptAvif = true;
+      }
+    } catch (error) {
+      log.warn(error);
+    }
+  }
   // WebP, AVIF, TIFF, GIF: stored as JPEG, or PNG when transparent (GIF: PNG), reduced to the limits
-  if (CONVERTED_FORMATS.has(format)) {
+  if (CONVERTED_FORMATS.has(format) && !keptAvif) {
     try {
       format = await convertImage(filePath, format, `${filePath}.converted`);
       fs.renameSync(`${filePath}.converted`, filePath);

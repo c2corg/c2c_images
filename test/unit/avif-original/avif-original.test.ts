@@ -49,6 +49,14 @@ const smooth = async (width: number, height: number, orientation = 1): Promise<B
     .toBuffer();
 };
 
+// an AVIF photo with a GPS position in its EXIF and in its XMP
+const smoothAvif = async (xmp: string): Promise<Buffer> =>
+  sharp(await smooth(480, 320))
+    .withExif(EXIF)
+    .withXmp(xmp)
+    .avif({ quality: 50, effort: 1 })
+    .toBuffer();
+
 // noise at a low JPEG quality: an AVIF of it is not clearly smaller
 const noisy = async (): Promise<Buffer> =>
   sharp({
@@ -140,17 +148,38 @@ describe('other formats', () => {
     expect(tags.SerialNumber ?? '').toBe('');
   });
 
-  test('an AVIF upload stays AVIF, without the position', async () => {
-    const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#c86432' } })
-      .withExif(EXIF)
-      .avif()
-      .toBuffer();
+  test('an AVIF photo under the budget is stored as it is, only its private metadata edited in place', async () => {
+    const xmp =
+      '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" exif:GPSLatitude="45,55.5N" dc:rights="Me"/></rdf:RDF></x:xmpmeta>';
+    const photo = await smoothAvif(xmp);
+    expect(await readTags(photo)).toMatchObject({ Artist: 'A photographer' });
     const { key } = await upload(photo, 'photo.avif');
     expect(key).toMatch(/\.avif$/);
-    const tags = await readTags(path.join(process.env['INCOMING_FOLDER'] ?? '', key));
+    const stored = fs.readFileSync(path.join(process.env['INCOMING_FOLDER'] ?? '', key));
+    // not encoded again: same size, and the same pixels
+    expect(stored.length).toBe(photo.length);
+    const before = await sharp(photo).raw().toBuffer();
+    const after = await sharp(stored).raw().toBuffer();
+    expect(after.equals(before)).toBe(true);
+    const tags = await readTags(stored);
     expect(tags.latitude).toBeUndefined();
     expect(tags.SerialNumber ?? '').toBe('');
+    expect(tags.Artist).toBe('A photographer');
+    const { xmp: storedXmp } = await sharp(stored).metadata();
+    expect(storedXmp?.toString('utf8')).not.toContain('GPSLatitude');
+    expect(storedXmp?.toString('utf8')).toContain('dc:rights="Me"');
   });
+
+  test('an AVIF over the pixel budget is encoded again, reduced', async () => {
+    const photo = await sharp({ create: { width: 6000, height: 4000, channels: 3, background: '#c86432' } })
+      .withExif(EXIF)
+      .avif({ effort: 0 })
+      .toBuffer();
+    const { key, body } = await upload(photo, 'large.avif');
+    expect(key).toMatch(/\.avif$/);
+    expect(body).toMatchObject({ width: 4608, height: 3072 });
+    expect((await readTags(path.join(process.env['INCOMING_FOLDER'] ?? '', key))).latitude).toBeUndefined();
+  }, 60000);
 
   test('a PNG stays PNG, and a transparent WebP is PNG', async () => {
     const png = await upload('test/data/piano.png', 'piano.png');

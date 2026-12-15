@@ -120,7 +120,9 @@ ones. Default is `0`.
 (without the position nor the serial numbers) and colour profile, but not their
 XMP and IPTC: a JPEG when the AVIF is not at least 30 % smaller (an
 already well-compressed JPEG is not encoded twice), and always for the HEIC,
-WebP, TIFF and AVIF uploads. A JPEG with an HDR gain map is kept as it is: the
+WebP and TIFF uploads. An AVIF photo under the pixel budget is stored as it
+is, not encoded again: the private properties of its EXIF and XMP are blanked
+in place (the others are encoded again). A JPEG with an HDR gain map is kept as it is: the
 AVIF encoder would drop the gain map. PNG, SVG and GIF are as before. The
 thumbnails of an AVIF original are JPEG (as for an SVG) and AVIF, with the
 quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original

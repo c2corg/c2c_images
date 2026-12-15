@@ -6,7 +6,7 @@ import { ORIGINAL_AVIF } from '../config.js';
 import { promOriginalAvifCounter, promOriginalAvifDuration } from '../metrics/prometheus.js';
 
 import { storedSize } from './original.js';
-import { removePrivateExif } from './private-metadata.js';
+import { removePrivateExif, removePrivateXmp } from './private-metadata.js';
 import { encode, openImage } from './sharp.js';
 
 // A JPEG is stored as AVIF only when the AVIF is at least this smaller: an already well-compressed JPEG is kept as it
@@ -42,27 +42,57 @@ const tiffOffset = (exif: Buffer): number => {
 };
 
 /**
- * Empties the GPS IFD and blanks the serial numbers and owner in the EXIF of an AVIF, in place: the size does not
- * change. Tells whether it changed. Throws when the EXIF cannot be found in the file, to store nothing rather than the
- * position of an image.
+ * Removes the private metadata of an AVIF, in place and without encoding it again: the GPS IFD is emptied and the serial
+ * numbers and owner blanked in its EXIF, the private properties of its XMP are blanked (the packet keeps its size,
+ * padded with spaces). Tells whether it changed. Throws when the EXIF or XMP cannot be found in the file as libvips read
+ * them: the caller then encodes the image again (what the originals keep is chosen at the encoding), rather than storing
+ * the position of an image.
  */
 export const removePrivateAvifMetadata = async (file: string): Promise<boolean> => {
-  const { exif } = await openImage(file).metadata();
-  if (!exif) {
+  const { exif, xmp } = await openImage(file).metadata();
+  if (!exif && !xmp) {
     return false;
   }
   const content = await fs.promises.readFile(file);
-  const at = content.indexOf(exif);
-  const offset = tiffOffset(exif);
-  if (at < 0 || offset < 0) {
-    throw new Error('EXIF of an AVIF not found.');
+  let changed = false;
+  if (exif) {
+    const at = content.indexOf(exif);
+    const offset = tiffOffset(exif);
+    if (at < 0 || offset < 0) {
+      throw new Error('EXIF of an AVIF not found.');
+    }
+    // a view of the file: edited in place
+    changed = removePrivateExif(content.subarray(at + offset, at + exif.length));
   }
-  // a view of the file: edited in place
-  const changed = removePrivateExif(content.subarray(at + offset, at + exif.length));
+  if (xmp) {
+    const at = content.indexOf(xmp);
+    if (at < 0) {
+      throw new Error('XMP of an AVIF not found.');
+    }
+    const packet = xmp.toString('utf8');
+    const kept = Buffer.from(removePrivateXmp(packet), 'utf8');
+    if (kept.length > xmp.length) {
+      throw new Error('XMP of an AVIF grew.');
+    }
+    if (kept.toString('utf8') !== packet) {
+      // padded with spaces: the packet stays well formed, and the boxes of the file keep their size
+      Buffer.concat([kept, Buffer.alloc(xmp.length - kept.length, 0x20)]).copy(content, at);
+      changed = true;
+    }
+  }
   if (changed) {
     await fs.promises.writeFile(file, content);
   }
   return changed;
+};
+
+/**
+ * Whether an uploaded AVIF is stored as it is, without encoding it again: a photo (opaque) under the pixel budget. The
+ * others are encoded again, by convertImage.
+ */
+export const isKeptAvif = async (file: string): Promise<boolean> => {
+  const { autoOrient } = await openImage(file).metadata();
+  return !storedSize(autoOrient) && (await openImage(file).stats()).isOpaque;
 };
 
 /**
