@@ -3,15 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import sharp from 'sharp';
+import request from 'supertest';
 import { afterAll, describe, expect, test } from 'vitest';
 
 import { AVIF_GAINMAP_PATH, RESIZING_CONFIG } from '../../../src/config.js';
+import { app } from '../../../src/http/app.js';
 import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
 import { avifHasGainMap, composeHdrAvif, orientAsExif } from '../../../src/image/gainmap.js';
 import { storedSize } from '../../../src/image/original.js';
 import { rotateImages } from '../../../src/image/rotate.js';
 import { openImage } from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
+import { withImageBeforeGainMap } from '../../helpers/hdr-jpeg.js';
 
 // The real avifenc and helper of libavif (AVIFENC_PATH, AVIF_GAINMAP_PATH: see the Dockerfile) on HDR photos (JPEG with a
 // gain map, from the phones): HDR_SAMPLES is their folder. Not part of `npm test`: npm run test:hdr
@@ -80,6 +84,24 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     const turned = await openImage(rotated).metadata();
     expect([turned.width, turned.height]).toEqual([stored.height, stored.width]);
     expect(await gainMapDifference(rotated, photo, 90)).toBeLessThan(8);
+  });
+
+  // Some cameras list other images than the photo and its gain map in the MPF index, and the gain map is not the second:
+  // the decoders (libvips, libavif) then find none, and the photo would be stored as an SDR one.
+  test.each(photos())('%s: the gain map as the third image of the MPF index is kept', async photo => {
+    const decoy = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#f00' } })
+      .jpeg()
+      .toBuffer();
+    const response = await request(app)
+      .post('/upload')
+      .attach('file', withImageBeforeGainMap(fs.readFileSync(photo), decoy), 'third.jpg');
+    expect(response.status).toBe(200);
+    const { filename } = response.body as { filename: string };
+    expect(filename).toMatch(/\.avif$/);
+
+    const stored = path.join(process.env['INCOMING_FOLDER'] ?? '', filename);
+    expect(await avifHasGainMap(stored)).toBe(true);
+    expect(await gainMapDifference(stored, photo)).toBeLessThan(8);
   });
 
   test('reduced by sharp, the base and the gain map at the same scale', async () => {
