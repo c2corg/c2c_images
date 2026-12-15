@@ -8,8 +8,8 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { AVIF_GAINMAP_PATH, RESIZING_CONFIG } from '../../../src/config.js';
 import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
 import { avifHasGainMap, composeHdrAvif, orientAsExif } from '../../../src/image/gainmap.js';
-import { rotateImages } from '../../../src/image/rotate.js';
 import { storedSize } from '../../../src/image/original.js';
+import { rotateImages } from '../../../src/image/rotate.js';
 import { openImage } from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
 

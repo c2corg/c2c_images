@@ -6,8 +6,8 @@ import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 
 import { jpegToAvifOriginal, savesEnough } from '../../../src/image/avif-original.js';
-import { createThumbnail } from '../../../src/image/thumbnails.js';
 import type * as SharpModule from '../../../src/image/sharp.js';
+import { createThumbnail } from '../../../src/image/thumbnails.js';
 
 // every image the code opens has an HDR gain map: a JPEG of the tests cannot carry one. The gain map is a real (small)
 // JPEG, as the code resizes it before the helper (a stand-in) writes the AVIF.
