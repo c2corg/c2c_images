@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 
 import { jpegToAvifOriginal, savesEnough } from '../../../src/image/avif-original.js';
+import { avifHasGainMap } from '../../../src/image/gainmap.js';
 import type * as SharpModule from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
 
@@ -127,6 +128,8 @@ describe('the BI thumbnail of a photo with a gain map', () => {
   test('is composed with the gain map when the base is not cropped', async () => {
     await thumbnail('inside.jpg', 'inside');
     expect(tools()).toEqual(['compose']);
+    // not the SDR thumbnail that createThumbnail falls back to when the composition fails
+    expect(await avifHasGainMap(path.join(dir, 'insideBI.avif'))).toBe(true);
   });
 
   test('is the SDR thumbnail when the base is cropped (the gain map would not match)', async () => {

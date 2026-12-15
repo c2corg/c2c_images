@@ -20,6 +20,7 @@ import { isKeptAvif, jpegToAvifOriginal, removePrivateAvifMetadata } from '../im
 import { CONVERTED_FORMATS, convertImage, previewDataUrl } from '../image/convert.js';
 import { getFileFormat } from '../image/filetype.js';
 import { convertHeicToJpeg } from '../image/heic.js';
+import { normalizeGainMapJpeg } from '../image/mpf.js';
 import { describeOriginal, measureUpload, reduceOriginal } from '../image/original.js';
 import { removePrivateMetadata } from '../image/private-metadata.js';
 import { restoreImage } from '../image/restore.js';
@@ -157,6 +158,16 @@ const upload = async (
     } catch {
       promRefusedUploadsCounter.inc({ reason: 'pixels' });
       throw createHttpError(400, 'Image too large.');
+    }
+  }
+
+  // an HDR photo with other images than its gain map in its MPF index: libvips and libavif would not find the gain map
+  if (format === 'jpg') {
+    try {
+      await normalizeGainMapJpeg(filePath);
+    } catch (error) {
+      // stored as it is: without the gain map for the decoders
+      log.warn(error);
     }
   }
 
