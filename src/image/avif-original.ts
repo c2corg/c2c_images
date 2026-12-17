@@ -121,6 +121,7 @@ export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void>
       String(AVIF_SPEED),
       '-j',
       '2',
+      '--',
       jpeg,
       output
     ]);
