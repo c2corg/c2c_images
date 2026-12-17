@@ -91,6 +91,56 @@ describe('Thumbnails', () => {
     expect(await imageInfo(tempStorage.path(`${name}BI.jpg`))).toMatchObject({ size: '133x200' });
   });
 
+  test.each([
+    ['p3', true],
+    ['srgb', false]
+  ])('the %s profile of a photo is kept on its thumbnails: %s', async (profile, kept) => {
+    const key = `${generateUniqueKeyPrefix()}.jpg`;
+    const { name } = path.parse(key);
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: '#c86432' } })
+      .withIccProfile(profile)
+      .jpeg()
+      .toFile(tempStorage.path(key));
+    for (const [suffix, format] of [
+      ['BI', undefined],
+      ['MI', '.avif'],
+      ['SI', '.webp']
+    ] as const) {
+      await createThumbnail(tempStorage.path(), key, config(suffix), format);
+      const { icc } = await sharp(tempStorage.path(`${name}${suffix}${format ?? '.jpg'}`)).metadata();
+      expect(Boolean(icc)).toBe(kept);
+    }
+  });
+
+  test('a Display P3 profile is kept even when its copyright mentions sRGB', async () => {
+    const key = `${generateUniqueKeyPrefix()}.jpg`;
+    const { name } = path.parse(key);
+    const p3 = Buffer.from(
+      (
+        await sharp(
+          await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+            .withIccProfile('p3')
+            .jpeg()
+            .toBuffer()
+        ).metadata()
+      ).icc!
+    );
+    // the copyright tag, with sRGB in it
+    for (let index = 0; index < p3.readUInt32BE(128); index++) {
+      if (p3.toString('latin1', 132 + index * 12, 136 + index * 12) === 'cprt') {
+        p3.write('sRGB', p3.readUInt32BE(136 + index * 12) + 8, 'latin1');
+      }
+    }
+    const profile = tempStorage.path(`${name}.icc`);
+    fs.writeFileSync(profile, p3);
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: '#c86432' } })
+      .withIccProfile(profile)
+      .jpeg()
+      .toFile(tempStorage.path(key));
+    await createThumbnail(tempStorage.path(), key, config('MI'));
+    expect((await sharp(tempStorage.path(`${name}MI.jpg`)).metadata()).icc).toBeDefined();
+  });
+
   test('modern formats', async () => {
     const key = await copyToTemp('violin.jpg');
     const { name } = path.parse(key);
