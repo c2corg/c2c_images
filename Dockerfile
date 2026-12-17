@@ -10,7 +10,7 @@ RUN npm prune --omit "dev"
 # avifenc of libavif 1.4 or later, and the helper on its libraries: they encode the HDR photos with their gain map, which
 # sharp cannot (ORIGINAL_AVIF_HDR)
 FROM node:26-slim AS avifenc
-ARG LIBAVIF_VERSION=v1.4.1
+ARG LIBAVIF_VERSION=v1.4.2
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         git ca-certificates cmake ninja-build g++ nasm pkg-config \
