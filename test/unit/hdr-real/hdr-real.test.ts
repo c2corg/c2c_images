@@ -7,11 +7,12 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, describe, expect, test } from 'vitest';
 
-import { AVIF_GAINMAP_PATH, RESIZING_CONFIG } from '../../../src/config.js';
+import { AVIF_GAINMAP_PATH, AVIFENC_PATH, RESIZING_CONFIG } from '../../../src/config.js';
 import { app } from '../../../src/http/app.js';
 import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
 import { avifHasGainMap, composeHdrAvif, orientAsExif } from '../../../src/image/gainmap.js';
 import { storedSize } from '../../../src/image/original.js';
+import { avifCicp } from '../../../src/image/pq-avif.js';
 import { rotateImages } from '../../../src/image/rotate.js';
 import { openImage } from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
@@ -130,5 +131,38 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     expect(await avifHasGainMap(output)).toBe(true);
     expect((await openImage(output).metadata()).width).toBe(Math.round(autoOrient.width / 2));
     expect(await gainMapDifference(output, source, { composed: true })).toBeLessThan(8);
+  });
+
+  // sharp writes its AVIF as sRGB: the PQ values of an HDR AVIF without a gain map would show as an SDR image
+  test('the AVIF renditions of a PQ AVIF are PQ', async () => {
+    const [width, height] = [96, 64];
+    const pixels = Buffer.from(
+      Array.from({ length: width * height * 3 }, (_, index) => (Math.floor(index / 3) % width) * 2)
+    );
+    const png = path.join(dir, 'pq.png');
+    await sharp(pixels, { raw: { width, height, channels: 3 } })
+      .png()
+      .toFile(png);
+    const source = path.join(dir, 'pq.avif');
+    execFileSync(AVIFENC_PATH, [
+      '--ignore-icc',
+      '--cicp',
+      '9/16/9',
+      '--range',
+      'full',
+      '-d',
+      '10',
+      '-y',
+      '444',
+      png,
+      source
+    ]);
+    const expected = { primaries: 9, transfer: 16, matrix: 9, fullRange: true };
+    expect(await avifCicp(source)).toEqual(expected);
+
+    for (const config of RESIZING_CONFIG) {
+      await createThumbnail(dir, 'pq.avif', config, '.avif');
+      expect(await avifCicp(path.join(dir, `pq${config.suffix}.avif`))).toEqual(expected);
+    }
   });
 });

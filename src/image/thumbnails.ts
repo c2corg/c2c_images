@@ -12,6 +12,7 @@ import { log } from '../log.js';
 import { imageGenerationsHistogram } from '../metrics/prometheus.js';
 
 import { composeHdrAvif, hasGainMap } from './gainmap.js';
+import { avifCicp, encodeHdrRendition, isHdrCicp } from './pq-avif.js';
 import { encode, openImage } from './sharp.js';
 import { isDrawing } from './svg.js';
 
@@ -78,6 +79,19 @@ export const createThumbnail = async (
     try {
       if (await hasGainMap(originalPath)) {
         await composeHdrAvif({ source: originalPath, base: image.clone().keepIccProfile(), output: resizedPath });
+        end();
+        return;
+      }
+    } catch (error) {
+      log.warn(error);
+    }
+  }
+  // an HDR AVIF without a gain map (PQ, HLG) keeps its colour space in the AVIF renditions: sharp writes them as sRGB
+  if (ORIGINAL_AVIF_HDR && resizedExt === '.avif' && ext === '.avif') {
+    try {
+      const cicp = await avifCicp(originalPath);
+      if (isHdrCicp(cicp)) {
+        await encodeHdrRendition(image, cicp, resizedPath);
         end();
         return;
       }

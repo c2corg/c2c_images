@@ -7,6 +7,8 @@
 //   avif-gainmap extract SOURCE.avif GAINMAP.png
 //     Writes the gain map of an AVIF as a PNG, and reports its channel count and matrix on the standard output.
 //     Exit code 3: the AVIF has a rotation or a mirror, which the gain map would not follow.
+//   avif-gainmap cicp SOURCE.avif
+//     Prints the colour primaries, transfer characteristics, matrix coefficients and "1" if full range, of an AVIF.
 //
 // Exit code 1: failure; 2: usage.
 #include <stdio.h>
@@ -185,6 +187,25 @@ end:
     return status;
 }
 
+static int cicp(char ** argv)
+{
+    int status = 1;
+    avifDecoder * decoder = avifDecoderCreate();
+    if (!decoder) {
+        return 1;
+    }
+    decoder->imageSizeLimit = SIZE_LIMIT;
+    decoder->imageContentToDecode = AVIF_IMAGE_CONTENT_NONE;
+    if (avifDecoderSetIOFile(decoder, argv[0]) == AVIF_RESULT_OK && avifDecoderParse(decoder) == AVIF_RESULT_OK) {
+        const avifImage * image = decoder->image;
+        printf("%u %u %u %u\n", (unsigned)image->colorPrimaries, (unsigned)image->transferCharacteristics,
+               (unsigned)image->matrixCoefficients, (unsigned)(image->yuvRange == AVIF_RANGE_FULL));
+        status = 0;
+    }
+    avifDecoderDestroy(decoder);
+    return status;
+}
+
 int main(int argc, char ** argv)
 {
     if (argc == 9 && strcmp(argv[1], "compose") == 0) {
@@ -193,7 +214,11 @@ int main(int argc, char ** argv)
     if (argc == 4 && strcmp(argv[1], "extract") == 0) {
         return extract(argv + 2);
     }
+    if (argc == 3 && strcmp(argv[1], "cicp") == 0) {
+        return cicp(argv + 2);
+    }
     fprintf(stderr, "usage: avif-gainmap compose SOURCE BASE.png GAINMAP.png OUTPUT.avif QUALITY GAINMAP_QUALITY SPEED\n"
-                    "       avif-gainmap extract SOURCE.avif GAINMAP.png\n");
+                    "       avif-gainmap extract SOURCE.avif GAINMAP.png\n"
+                    "       avif-gainmap cicp SOURCE.avif\n");
     return 2;
 }
