@@ -5,7 +5,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, describe, expect, test } from 'vitest';
 
-import { avifHasGainMap, orientAsExif, runAvifTool } from '../../../src/image/gainmap.js';
+import { avifHasGainMap, orientAsExif } from '../../../src/image/gainmap.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gainmap-test-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -32,23 +32,6 @@ describe('avifHasGainMap', () => {
       .avif()
       .toFile(file);
     expect(await avifHasGainMap(file)).toBe(false);
-  });
-});
-
-describe('runAvifTool', () => {
-  // not `sh -c`: CodeQL would take every argument list given to runAvifTool for a shell command line
-  const node = process.execPath;
-
-  test('runs at most AVIF_TOOL_CONCURRENCY processes at the same time', async () => {
-    const start = Date.now();
-    await Promise.all([1, 2, 3, 4].map(async () => runAvifTool(node, ['-e', 'setTimeout(() => {}, 300)'])));
-    // 4 processes of 0.3 s, 2 at a time
-    expect(Date.now() - start).toBeGreaterThanOrEqual(580);
-  });
-
-  test('gives the slot back when a process fails', async () => {
-    await expect(runAvifTool(node, ['-e', 'process.exit(3)'])).rejects.toThrow();
-    await expect(runAvifTool(node, ['-e', 'console.log("ok")'])).resolves.toBe('ok\n');
   });
 });
 

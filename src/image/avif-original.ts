@@ -6,7 +6,8 @@ import { AVIF_QUALITY, AVIFENC_PATH, ORIGINAL_AVIF, ORIGINAL_AVIF_HDR } from '..
 import { log } from '../log.js';
 import { promOriginalAvifCounter, promOriginalAvifDuration } from '../metrics/prometheus.js';
 
-import { AVIF_SPEED, GAIN_MAP_QUALITY, avifHasGainMap, composeHdrAvif, runAvifTool } from './gainmap.js';
+import { AVIF_SPEED, GAIN_MAP_QUALITY, avifHasGainMap, composeHdrAvif } from './gainmap.js';
+import { runNativeTool } from './native-tool.js';
 import { storedSize, type Size } from './original.js';
 import { removePrivateExif, removePrivateXmp } from './private-metadata.js';
 import { encode, openImage } from './sharp.js';
@@ -111,7 +112,7 @@ export const isKeptAvif = async (file: string): Promise<boolean> => {
 export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void> => {
   const end = promOriginalAvifDuration.startTimer({ format: 'jpg-hdr' });
   try {
-    await runAvifTool(AVIFENC_PATH, [
+    await runNativeTool(AVIFENC_PATH, [
       '--ignore-xmp',
       '-q',
       String(AVIF_QUALITY),
