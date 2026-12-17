@@ -106,12 +106,28 @@ export const createThumbnail = async (
   end();
 };
 
+// the description of an ICC profile (its 'desc' tag, ASCII in v2 profiles, UTF-16 in v4), undefined if unreadable
+const iccDescription = (icc: Buffer): string | undefined => {
+  const count = icc.length >= 132 ? icc.readUInt32BE(128) : 0;
+  for (let index = 0; index < Math.min(count, 100); index++) {
+    const entry = 132 + index * 12;
+    if (entry + 12 > icc.length) {
+      return undefined;
+    }
+    if (icc.toString('latin1', entry, entry + 4) === 'desc') {
+      const offset = icc.readUInt32BE(entry + 4);
+      const size = icc.readUInt32BE(entry + 8);
+      return icc.toString('latin1', offset, offset + size).replaceAll('\0', '');
+    }
+  }
+  return undefined;
+};
+
 // sharp does not convert the pixels: without the profile, a Display P3 photo is shown as sRGB (washed out colours).
-// The sRGB ones are not kept, they would double the size of the small thumbnails.
+// The sRGB ones are not kept, they would double the size of the small thumbnails; when in doubt, the profile is kept.
 const hasWideGamutProfile = async (file: string, truncated: boolean): Promise<boolean> => {
   const { icc } = await openImage(file, { truncated }).metadata();
-  // the name of the profile, in ASCII (v2) or UTF-16 (v4)
-  return Boolean(icc) && !/s\0?R\0?G\0?B/.test(icc!.toString('latin1'));
+  return Boolean(icc) && !iccDescription(icc!)?.includes('sRGB');
 };
 
 /**
