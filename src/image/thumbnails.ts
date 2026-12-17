@@ -99,8 +99,19 @@ export const createThumbnail = async (
       log.warn(error);
     }
   }
+  if (ext !== '.svg' && (await hasWideGamutProfile(originalPath, truncated))) {
+    image = image.keepIccProfile();
+  }
   await encode(image, resizedExt, avif ? { avif } : {}).toFile(resizedPath);
   end();
+};
+
+// sharp does not convert the pixels: without the profile, a Display P3 photo is shown as sRGB (washed out colours).
+// The sRGB ones are not kept, they would double the size of the small thumbnails.
+const hasWideGamutProfile = async (file: string, truncated: boolean): Promise<boolean> => {
+  const { icc } = await openImage(file, { truncated }).metadata();
+  // the name of the profile, in ASCII (v2) or UTF-16 (v4)
+  return Boolean(icc) && !/s\0?R\0?G\0?B/.test(icc!.toString('latin1'));
 };
 
 /**

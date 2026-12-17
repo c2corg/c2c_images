@@ -91,6 +91,27 @@ describe('Thumbnails', () => {
     expect(await imageInfo(tempStorage.path(`${name}BI.jpg`))).toMatchObject({ size: '133x200' });
   });
 
+  test.each([
+    ['p3', true],
+    ['srgb', false]
+  ])('the %s profile of a photo is kept on its thumbnails: %s', async (profile, kept) => {
+    const key = `${generateUniqueKeyPrefix()}.jpg`;
+    const { name } = path.parse(key);
+    await sharp({ create: { width: 600, height: 400, channels: 3, background: '#c86432' } })
+      .withIccProfile(profile)
+      .jpeg()
+      .toFile(tempStorage.path(key));
+    for (const [suffix, format] of [
+      ['BI', undefined],
+      ['MI', '.avif'],
+      ['SI', '.webp']
+    ] as const) {
+      await createThumbnail(tempStorage.path(), key, config(suffix), format);
+      const { icc } = await sharp(tempStorage.path(`${name}${suffix}${format ?? '.jpg'}`)).metadata();
+      expect(Boolean(icc)).toBe(kept);
+    }
+  });
+
   test('modern formats', async () => {
     const key = await copyToTemp('violin.jpg');
     const { name } = path.parse(key);
