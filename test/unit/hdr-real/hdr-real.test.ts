@@ -7,11 +7,12 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, describe, expect, test } from 'vitest';
 
-import { AVIF_GAINMAP_PATH, RESIZING_CONFIG } from '../../../src/config.js';
+import { AVIF_GAINMAP_PATH, AVIFENC_PATH, RESIZING_CONFIG } from '../../../src/config.js';
 import { app } from '../../../src/http/app.js';
 import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
 import { avifHasGainMap, composeHdrAvif, orientAsExif } from '../../../src/image/gainmap.js';
 import { storedSize } from '../../../src/image/original.js';
+import { avifCicp } from '../../../src/image/pq-avif.js';
 import { rotateImages } from '../../../src/image/rotate.js';
 import { openImage } from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
@@ -130,5 +131,82 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     expect(await avifHasGainMap(output)).toBe(true);
     expect((await openImage(output).metadata()).width).toBe(Math.round(autoOrient.width / 2));
     expect(await gainMapDifference(output, source, { composed: true })).toBeLessThan(8);
+  });
+
+  // sharp writes its AVIF as sRGB: the PQ values of an HDR AVIF without a gain map would show as an SDR image
+  describe('the AVIF renditions of a PQ AVIF', () => {
+    const [width, height] = [96, 64];
+
+    // a bright gradient of 16 bits, so that a conversion of the colours would show in the samples
+    const pqAvif = async (
+      name: string,
+      { matrix = 9, icc }: { matrix?: number; icc?: string } = {}
+    ): Promise<string> => {
+      const png = path.join(dir, `${name}.png`);
+      const pixels = Buffer.from(
+        Array.from(
+          { length: width * height * 3 },
+          (_, index) => 60 + (Math.floor(index / 3) % width) * 2 + (index % 3) * 25
+        )
+      );
+      await sharp(pixels, { raw: { width, height, channels: 3 } })
+        .toColourspace('rgb16')
+        .png()
+        .toFile(png);
+      const source = path.join(dir, `${name}.avif`);
+      execFileSync(AVIFENC_PATH, [
+        ...(icc ? ['--icc', icc] : ['--ignore-icc']),
+        '--cicp',
+        `9/16/${matrix}`,
+        '--range',
+        'full',
+        '-d',
+        '10',
+        '-y',
+        '444',
+        png,
+        source
+      ]);
+      return source;
+    };
+
+    const means = async (file: string): Promise<number[]> =>
+      (await openImage(file).stats()).channels.map(channel => channel.mean);
+
+    test.each([
+      ['PQ', 9],
+      ['PQ with the identity matrix, which libavif replaces with BT.601 when the planes are subsampled', 0]
+    ])('%s', async (_, matrix) => {
+      const name = `pq-${matrix}`;
+      const source = await pqAvif(name, { matrix });
+      const expected = { primaries: 9, transfer: 16, matrix, fullRange: true };
+      expect(await avifCicp(source)).toEqual(expected);
+
+      for (const config of RESIZING_CONFIG) {
+        await createThumbnail(dir, `${name}.avif`, config, '.avif');
+        expect(await avifCicp(path.join(dir, `${name}${config.suffix}.avif`))).toEqual(expected);
+      }
+    });
+
+    test('with an embedded ICC profile, the samples are not converted', async () => {
+      const profile = path.join(dir, 'p3.icc');
+      const { icc } = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#000' } })
+        .withIccProfile('p3')
+        .png()
+        .toBuffer()
+        .then(buffer => openImage(buffer).metadata());
+      expect(icc).toBeDefined();
+      fs.writeFileSync(profile, icc ?? Buffer.alloc(0));
+      await pqAvif('pq-plain');
+      await pqAvif('pq-icc', { icc: profile });
+      const [bi] = RESIZING_CONFIG.filter(config => config.suffix === 'BI');
+      for (const name of ['pq-plain', 'pq-icc']) {
+        await createThumbnail(dir, `${name}.avif`, bi ?? RESIZING_CONFIG[0]!, '.avif');
+      }
+      const plain = await means(path.join(dir, 'pq-plainBI.avif'));
+      const profiled = await means(path.join(dir, 'pq-iccBI.avif'));
+      // a conversion from Display P3 moves the means by thousands (of 65535); the encoder, by tens
+      profiled.forEach((mean, channel) => expect(Math.abs(mean - (plain.at(channel) ?? 0))).toBeLessThan(300));
+    });
   });
 });

@@ -152,6 +152,14 @@ threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. To
 check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
 AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `1`.
 
+An HDR AVIF without a gain map (PQ or HLG, as the HDR photos of some cameras and
+tools) is stored as it is, and its AVIF thumbnails keep its colour space: sharp
+writes its AVIF as sRGB, which would show the PQ values as an SDR image. With
+`ORIGINAL_AVIF_HDR`, the helper (`avif-gainmap cicp`) reads the colour primaries
+and transfer of the AVIF, and `avifenc` encodes the thumbnails as 10-bit AVIF
+with them. The JPEG and WebP thumbnails of such an image are still not tone
+mapped.
+
 An HDR JPEG whose MPF index lists other images than the photo and its gain map
 (a thumbnail, a depth map) is put in the usual form at the upload, with
 `ORIGINAL_AVIF_HDR` or not: the photo, then the image with the gain map

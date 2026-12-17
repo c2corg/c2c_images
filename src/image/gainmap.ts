@@ -22,11 +22,24 @@ const MAX_GAIN_MAP_PIXELS = 24_000_000;
 let running = 0;
 const waiting: (() => void)[] = [];
 
+const execTool = async (command: string, args: string[]): Promise<string> => {
+  const { stdout } = await execFileAsync(command, args, {
+    timeout: AVIF_TOOL_TIMEOUT * 1000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 1024 * 1024
+  });
+  return stdout;
+};
+
 /**
  * Runs avifenc or the helper of libavif: at most AVIF_TOOL_CONCURRENCY at the same time (each uses 2 threads and the
- * memory of the image), killed after AVIF_TOOL_TIMEOUT seconds. No shell: the arguments are not interpreted.
+ * memory of the image), killed after AVIF_TOOL_TIMEOUT seconds. No shell: the arguments are not interpreted. `queued:
+ * false` for a command that only reads a header, which would otherwise wait behind the encoders.
  */
-export const runAvifTool = async (command: string, args: string[]): Promise<string> => {
+export const runAvifTool = async (command: string, args: string[], { queued = true } = {}): Promise<string> => {
+  if (!queued) {
+    return execTool(command, args);
+  }
   if (running >= AVIF_TOOL_CONCURRENCY) {
     // the slot of the process that ends is handed over, `running` does not change
     await new Promise<void>(resolve => waiting.push(resolve));
@@ -34,12 +47,7 @@ export const runAvifTool = async (command: string, args: string[]): Promise<stri
     running++;
   }
   try {
-    const { stdout } = await execFileAsync(command, args, {
-      timeout: AVIF_TOOL_TIMEOUT * 1000,
-      killSignal: 'SIGKILL',
-      maxBuffer: 1024 * 1024
-    });
-    return stdout;
+    return await execTool(command, args);
   } finally {
     const next = waiting.shift();
     if (next) {
