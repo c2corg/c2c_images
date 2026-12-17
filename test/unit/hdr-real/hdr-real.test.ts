@@ -134,35 +134,79 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
   });
 
   // sharp writes its AVIF as sRGB: the PQ values of an HDR AVIF without a gain map would show as an SDR image
-  test('the AVIF renditions of a PQ AVIF are PQ', async () => {
+  describe('the AVIF renditions of a PQ AVIF', () => {
     const [width, height] = [96, 64];
-    const pixels = Buffer.from(
-      Array.from({ length: width * height * 3 }, (_, index) => (Math.floor(index / 3) % width) * 2)
-    );
-    const png = path.join(dir, 'pq.png');
-    await sharp(pixels, { raw: { width, height, channels: 3 } })
-      .png()
-      .toFile(png);
-    const source = path.join(dir, 'pq.avif');
-    execFileSync(AVIFENC_PATH, [
-      '--ignore-icc',
-      '--cicp',
-      '9/16/9',
-      '--range',
-      'full',
-      '-d',
-      '10',
-      '-y',
-      '444',
-      png,
-      source
-    ]);
-    const expected = { primaries: 9, transfer: 16, matrix: 9, fullRange: true };
-    expect(await avifCicp(source)).toEqual(expected);
 
-    for (const config of RESIZING_CONFIG) {
-      await createThumbnail(dir, 'pq.avif', config, '.avif');
-      expect(await avifCicp(path.join(dir, `pq${config.suffix}.avif`))).toEqual(expected);
-    }
+    // a bright gradient of 16 bits, so that a conversion of the colours would show in the samples
+    const pqAvif = async (
+      name: string,
+      { matrix = 9, icc }: { matrix?: number; icc?: string } = {}
+    ): Promise<string> => {
+      const png = path.join(dir, `${name}.png`);
+      const pixels = Buffer.from(
+        Array.from(
+          { length: width * height * 3 },
+          (_, index) => 60 + (Math.floor(index / 3) % width) * 2 + (index % 3) * 25
+        )
+      );
+      await sharp(pixels, { raw: { width, height, channels: 3 } })
+        .toColourspace('rgb16')
+        .png()
+        .toFile(png);
+      const source = path.join(dir, `${name}.avif`);
+      execFileSync(AVIFENC_PATH, [
+        ...(icc ? ['--icc', icc] : ['--ignore-icc']),
+        '--cicp',
+        `9/16/${matrix}`,
+        '--range',
+        'full',
+        '-d',
+        '10',
+        '-y',
+        '444',
+        png,
+        source
+      ]);
+      return source;
+    };
+
+    const means = async (file: string): Promise<number[]> =>
+      (await openImage(file).stats()).channels.map(channel => channel.mean);
+
+    test.each([
+      ['PQ', 9],
+      ['PQ with the identity matrix, which libavif replaces with BT.601 when the planes are subsampled', 0]
+    ])('%s', async (_, matrix) => {
+      const name = `pq-${matrix}`;
+      const source = await pqAvif(name, { matrix });
+      const expected = { primaries: 9, transfer: 16, matrix, fullRange: true };
+      expect(await avifCicp(source)).toEqual(expected);
+
+      for (const config of RESIZING_CONFIG) {
+        await createThumbnail(dir, `${name}.avif`, config, '.avif');
+        expect(await avifCicp(path.join(dir, `${name}${config.suffix}.avif`))).toEqual(expected);
+      }
+    });
+
+    test('with an embedded ICC profile, the samples are not converted', async () => {
+      const profile = path.join(dir, 'p3.icc');
+      const { icc } = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#000' } })
+        .withIccProfile('p3')
+        .png()
+        .toBuffer()
+        .then(buffer => openImage(buffer).metadata());
+      expect(icc).toBeDefined();
+      fs.writeFileSync(profile, icc ?? Buffer.alloc(0));
+      await pqAvif('pq-plain');
+      await pqAvif('pq-icc', { icc: profile });
+      const [bi] = RESIZING_CONFIG.filter(config => config.suffix === 'BI');
+      for (const name of ['pq-plain', 'pq-icc']) {
+        await createThumbnail(dir, `${name}.avif`, bi ?? RESIZING_CONFIG[0]!, '.avif');
+      }
+      const plain = await means(path.join(dir, 'pq-plainBI.avif'));
+      const profiled = await means(path.join(dir, 'pq-iccBI.avif'));
+      // a conversion from Display P3 moves the means by thousands (of 65535); the encoder, by tens
+      profiled.forEach((mean, channel) => expect(Math.abs(mean - (plain.at(channel) ?? 0))).toBeLessThan(300));
+    });
   });
 });

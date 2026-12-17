@@ -18,7 +18,9 @@ const HDR_TRANSFERS = new Set([16, 18]);
 
 /** The colour primaries, transfer characteristics and matrix of an AVIF, as its file declares them (libvips ignores them). */
 export const avifCicp = async (file: string): Promise<Cicp> => {
-  const [primaries, transfer, matrix, fullRange] = (await runAvifTool(AVIF_GAINMAP_PATH, ['cicp', file]))
+  const [primaries, transfer, matrix, fullRange] = (
+    await runAvifTool(AVIF_GAINMAP_PATH, ['cicp', file], { queued: false })
+  )
     .trim()
     .split(' ')
     .map(Number);
@@ -50,7 +52,8 @@ export const encodeHdrRendition = async (image: Sharp, cicp: Cicp, output: strin
       '-d',
       '10',
       '-y',
-      '420',
+      // libavif turns the identity matrix into BT.601 unless the planes are not subsampled
+      cicp.matrix === 0 ? '444' : '420',
       '-q',
       String(AVIF_QUALITY),
       '-s',
