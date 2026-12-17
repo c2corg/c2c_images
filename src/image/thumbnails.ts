@@ -77,7 +77,7 @@ export const createThumbnail = async (
   ) {
     try {
       if (await hasGainMap(originalPath)) {
-        await composeHdrAvif({ source: originalPath, base: image.clone(), output: resizedPath });
+        await composeHdrAvif({ source: originalPath, base: image.clone().keepIccProfile(), output: resizedPath });
         end();
         return;
       }

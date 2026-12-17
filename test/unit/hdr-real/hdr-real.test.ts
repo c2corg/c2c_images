@@ -34,21 +34,26 @@ const photos = (): string[] =>
     : [];
 
 // mean absolute difference (of 255) between the gain map of an AVIF and the one of a JPEG, turned and resized like it
-const gainMapDifference = async (avif: string, jpeg: string, angle = 0): Promise<number> => {
+const gainMapDifference = async (avif: string, jpeg: string, { angle = 0, composed = false } = {}): Promise<number> => {
   const png = `${avif}.gainmap.png`;
-  execFileSync(AVIF_GAINMAP_PATH, ['extract', avif, png]);
-  const actual = await openImage(png).greyscale().raw().toBuffer({ resolveWithObject: true });
+  const info = execFileSync(AVIF_GAINMAP_PATH, ['extract', avif, png], { encoding: 'utf8' });
+  if (composed) {
+    // Apple HDR decoding treats an identity-coded gain map as YUV, tinting the highlights.
+    expect(info).toMatch(/channels [13] matrix 6\b/);
+  }
+  const actual = await openImage(png).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
   const { gainMap, orientation = 1 } = await openImage(jpeg).metadata();
   expect(gainMap?.image).toBeDefined();
   const expected = await openImage(await orientAsExif(gainMap?.image ?? Buffer.alloc(0), orientation))
     .rotate(angle)
-    .greyscale()
     .resize(actual.info.width, actual.info.height, { fit: 'fill' })
+    .toColourspace('srgb')
     .raw()
     .toBuffer();
+  expect(actual.data.length).toBe(expected.length);
   let sum = 0;
   expected.forEach((value, index) => {
-    sum += Math.abs(value - (actual.data[index] ?? 0));
+    sum += Math.abs(value - (actual.data.at(index) ?? 0));
   });
   return sum / expected.length;
 };
@@ -74,7 +79,10 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     const bi = RESIZING_CONFIG.find(config => config.suffix === 'BI');
     expect(bi).toBeDefined();
     await createThumbnail(dir, `${name}.avif`, bi ?? RESIZING_CONFIG[0]!, '.avif');
-    expect(await avifHasGainMap(path.join(dir, `${name}BI.avif`))).toBe(true);
+    const thumbnail = path.join(dir, `${name}BI.avif`);
+    expect(await avifHasGainMap(thumbnail)).toBe(true);
+    expect((await openImage(thumbnail).metadata()).icc).toEqual(icc);
+    expect(await gainMapDifference(thumbnail, photo, { composed: true })).toBeLessThan(8);
 
     fs.mkdirSync(process.env['ACTIVE_FOLDER'] ?? '', { recursive: true });
     fs.copyFileSync(original, path.join(process.env['ACTIVE_FOLDER'] ?? '', `${name}.avif`));
@@ -83,7 +91,7 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     expect(await avifHasGainMap(rotated)).toBe(true);
     const turned = await openImage(rotated).metadata();
     expect([turned.width, turned.height]).toEqual([stored.height, stored.width]);
-    expect(await gainMapDifference(rotated, photo, 90)).toBeLessThan(8);
+    expect(await gainMapDifference(rotated, photo, { angle: 90, composed: true })).toBeLessThan(8);
   });
 
   // Some cameras list other images than the photo and its gain map in the MPF index, and the gain map is not the second:
@@ -121,6 +129,6 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     });
     expect(await avifHasGainMap(output)).toBe(true);
     expect((await openImage(output).metadata()).width).toBe(Math.round(autoOrient.width / 2));
-    expect(await gainMapDifference(output, source)).toBeLessThan(8);
+    expect(await gainMapDifference(output, source, { composed: true })).toBeLessThan(8);
   });
 });

@@ -5,8 +5,8 @@
 //     AVIF or a JPEG with a gain map. The images come from sharp, resized and oriented as needed: BASE.png (with its
 //     EXIF and ICC profile, kept as they are) and GAINMAP.png (grey or RGB).
 //   avif-gainmap extract SOURCE.avif GAINMAP.png
-//     Writes the gain map of an AVIF as a PNG, and "channels 1" or "channels 3" on the standard output. Exit code 3: the
-//     AVIF has a rotation or a mirror, which the gain map would not follow.
+//     Writes the gain map of an AVIF as a PNG, and reports its channel count and matrix on the standard output.
+//     Exit code 3: the AVIF has a rotation or a mirror, which the gain map would not follow.
 //
 // Exit code 1: failure; 2: usage.
 #include <stdio.h>
@@ -61,10 +61,14 @@ static avifImage * readSource(const char * path)
             avifImageDestroy(image);
             return NULL;
         }
-    } else if (!avifJPEGRead(path, image, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_TRUE, AVIF_TRUE,
-                             AVIF_TRUE, AVIF_FALSE, SIZE_LIMIT)) {
-        avifImageDestroy(image);
-        return NULL;
+    } else {
+        // Match avifenc: the JPEG reader derives the alternate matrix and ICC from the base.
+        image->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
+        if (!avifJPEGRead(path, image, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_TRUE,
+                         AVIF_TRUE, AVIF_FALSE, SIZE_LIMIT)) {
+            avifImageDestroy(image);
+            return NULL;
+        }
     }
     return image;
 }
@@ -82,6 +86,9 @@ static int compose(char ** argv)
         goto end;
     }
     // EXIF and ICC profile of the PNG written by sharp: upright, as stored
+    base->colorPrimaries = source->colorPrimaries;
+    base->transferCharacteristics = source->transferCharacteristics;
+    base->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
     if (!avifPNGRead(argv[1], base, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_FALSE,
                      AVIF_TRUE, SIZE_LIMIT, NULL)) {
         goto end;
@@ -90,18 +97,17 @@ static int compose(char ** argv)
     if (colorType == 0 || colorType == 4) {
         gainMapImage->yuvFormat = AVIF_PIXEL_FORMAT_YUV400;
     } else if (colorType == 2 || colorType == 6) {
-        // like libavif's own reader: an RGB gain map as it is, full range, no colour matrix
         gainMapImage->yuvFormat = AVIF_PIXEL_FORMAT_YUV444;
-        gainMapImage->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_IDENTITY;
     } else {
         goto end;
     }
+    // Match avifenc's JPEG gain maps: Apple's HDR decoder can interpret identity-coded GBR planes as BT.601 YUV.
+    gainMapImage->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
     gainMapImage->yuvRange = AVIF_RANGE_FULL;
     if (!avifPNGRead(argv[2], gainMapImage, gainMapImage->yuvFormat, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_TRUE, AVIF_TRUE,
                      AVIF_TRUE, SIZE_LIMIT, NULL)) {
         goto end;
     }
-    gainMapImage->yuvRange = AVIF_RANGE_FULL;
     // the metadata of the source, the gain map pixels of sharp
     base->gainMap = source->gainMap;
     source->gainMap = NULL;
@@ -171,7 +177,8 @@ static int extract(char ** argv)
     if (!avifPNGWrite(argv[1], gainMapImage, 8, AVIF_CHROMA_UPSAMPLING_AUTOMATIC, 1)) {
         goto end;
     }
-    printf("channels %d\n", gainMapImage->yuvFormat == AVIF_PIXEL_FORMAT_YUV400 ? 1 : 3);
+    printf("channels %d matrix %u\n", gainMapImage->yuvFormat == AVIF_PIXEL_FORMAT_YUV400 ? 1 : 3,
+           (unsigned)gainMapImage->matrixCoefficients);
     status = 0;
 end:
     avifDecoderDestroy(decoder);
