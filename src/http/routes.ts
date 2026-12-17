@@ -130,8 +130,15 @@ const upload = async (
   const uploadImage = async (key: string): Promise<void> => tempStorage.move(key, incomingStorage);
   const uploadOriginalAndBaseThumbnails = async (key: string): Promise<void[]> =>
     Promise.all([tempStorage.copy(key, incomingStorage), ...baseThumbnailKeys(key).map(uploadImage)]);
-  const uploadModernThumbnails = async (key: string): Promise<void[]> =>
-    Promise.all([tempStorage.delete(key), ...modernThumbnailKeys(key).map(uploadImage)]);
+  // rendered after the publication of the image (slow renders, encoders busy): too late for the grace period of
+  // /publish, which would leave them in the incoming storage
+  const uploadModernThumbnails = async (key: string): Promise<void[]> => {
+    const destination = (await activeStorage.exists(key)) ? activeStorage : incomingStorage;
+    return Promise.all([
+      tempStorage.delete(key),
+      ...modernThumbnailKeys(key).map(async resizedKey => tempStorage.move(resizedKey, destination))
+    ]);
+  };
 
   let format: string;
   try {
@@ -303,7 +310,9 @@ router.post('/publish', apiRateLimit, ...bodyParsers, apiOnly, async (req, res) 
         thumbnailKeys.map(async resizedKey => {
           if (await incomingStorage.exists(resizedKey)) {
             return incomingStorage.move(resizedKey, activeStorage);
-          } else {
+          }
+          // the upload stores a late thumbnail directly in the active storage, once the image is published
+          if (!(await activeStorage.exists(resizedKey))) {
             unrenderedThumbnailKeys.push(resizedKey);
           }
         })
