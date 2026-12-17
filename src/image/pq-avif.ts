@@ -4,7 +4,8 @@ import type { Sharp } from 'sharp';
 
 import { AVIF_GAINMAP_PATH, AVIF_QUALITY, AVIFENC_PATH } from '../config.js';
 
-import { AVIF_SPEED, runAvifTool } from './gainmap.js';
+import { AVIF_SPEED } from './gainmap.js';
+import { runNativeTool } from './native-tool.js';
 
 export interface Cicp {
   primaries: number;
@@ -19,7 +20,7 @@ const HDR_TRANSFERS = new Set([16, 18]);
 /** The colour primaries, transfer characteristics and matrix of an AVIF, as its file declares them (libvips ignores them). */
 export const avifCicp = async (file: string): Promise<Cicp> => {
   const [primaries, transfer, matrix, fullRange] = (
-    await runAvifTool(AVIF_GAINMAP_PATH, ['cicp', file], { queued: false })
+    await runNativeTool(AVIF_GAINMAP_PATH, ['cicp', file], { queued: false })
   )
     .trim()
     .split(' ')
@@ -41,7 +42,7 @@ export const encodeHdrRendition = async (image: Sharp, cicp: Cicp, output: strin
   const png = `${output}.hdr.png`;
   try {
     await image.toColourspace('rgb16').png({ compressionLevel: 0 }).toFile(png);
-    await runAvifTool(AVIFENC_PATH, [
+    await runNativeTool(AVIFENC_PATH, [
       '--ignore-icc',
       '--ignore-exif',
       '--ignore-xmp',

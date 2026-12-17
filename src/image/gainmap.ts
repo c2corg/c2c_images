@@ -1,15 +1,12 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 
 import type { Sharp } from 'sharp';
 
-import { AVIF_EFFORT, AVIF_GAINMAP_PATH, AVIF_QUALITY, AVIF_TOOL_CONCURRENCY, AVIF_TOOL_TIMEOUT } from '../config.js';
+import { AVIF_EFFORT, AVIF_GAINMAP_PATH, AVIF_QUALITY } from '../config.js';
 
+import { runNativeTool } from './native-tool.js';
 import { openImage } from './sharp.js';
-
-const execFileAsync = promisify(execFile);
 
 // quality of the gain map (c2corg/c2c_images#1264: 40 keeps OPPO's large gain maps to +5-12 % of the AVIF)
 export const GAIN_MAP_QUALITY = 40;
@@ -18,45 +15,6 @@ export const AVIF_SPEED = 9 - AVIF_EFFORT;
 
 // a gain map is at most half the size of its image on the phones; refused when much bigger than a budget-sized photo
 const MAX_GAIN_MAP_PIXELS = 24_000_000;
-
-let running = 0;
-const waiting: (() => void)[] = [];
-
-const execTool = async (command: string, args: string[]): Promise<string> => {
-  const { stdout } = await execFileAsync(command, args, {
-    timeout: AVIF_TOOL_TIMEOUT * 1000,
-    killSignal: 'SIGKILL',
-    maxBuffer: 1024 * 1024
-  });
-  return stdout;
-};
-
-/**
- * Runs avifenc or the helper of libavif: at most AVIF_TOOL_CONCURRENCY at the same time (each uses 2 threads and the
- * memory of the image), killed after AVIF_TOOL_TIMEOUT seconds. No shell: the arguments are not interpreted. `queued:
- * false` for a command that only reads a header, which would otherwise wait behind the encoders.
- */
-export const runAvifTool = async (command: string, args: string[], { queued = true } = {}): Promise<string> => {
-  if (!queued) {
-    return execTool(command, args);
-  }
-  if (running >= AVIF_TOOL_CONCURRENCY) {
-    // the slot of the process that ends is handed over, `running` does not change
-    await new Promise<void>(resolve => waiting.push(resolve));
-  } else {
-    running++;
-  }
-  try {
-    return await execTool(command, args);
-  } finally {
-    const next = waiting.shift();
-    if (next) {
-      next();
-    } else {
-      running--;
-    }
-  }
-};
 
 /**
  * The AVIF is checked in its first boxes: libavif writes a gain map as an item of type `tmap` of the `meta` box. A
@@ -163,7 +121,7 @@ export const composeHdrAvif = async ({
     let channels: number;
     let exifOrientation = orientation;
     if (path.extname(source) === '.avif') {
-      const stdout = await runAvifTool(AVIF_GAINMAP_PATH, ['extract', source, extractedPng]);
+      const stdout = await runNativeTool(AVIF_GAINMAP_PATH, ['extract', source, extractedPng]);
       channels = stdout.includes('channels 1') ? 1 : 3;
       gainMapInput = extractedPng;
       // libvips has applied the transforms of the AVIF; the helper refuses the ones the gain map would not follow
@@ -207,7 +165,7 @@ export const composeHdrAvif = async ({
     }
     await gain.png({ compressionLevel: 1 }).toFile(gainMapPng);
 
-    await runAvifTool(AVIF_GAINMAP_PATH, [
+    await runNativeTool(AVIF_GAINMAP_PATH, [
       'compose',
       source,
       basePng,
