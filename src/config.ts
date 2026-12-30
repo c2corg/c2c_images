@@ -123,7 +123,7 @@ const Env = z.object({
   // On by default: the UI and the API must accept the .avif originals first, or the deployment sets it to 0
   ORIGINAL_AVIF: flagOn,
   // keep the HDR photos (JPEG with a gain map) HDR in AVIF, by libavif 1.4 or later (AVIFENC_PATH, AVIF_GAINMAP_PATH).
-  // With ORIGINAL_AVIF, their originals are stored as AVIF with their gain map (as uploaded if it fails). Their BI AVIF
+  // With ORIGINAL_AVIF, their originals are stored as AVIF with their gain map (as SDR photos if it fails). Their BI AVIF
   // thumbnail (GENERATE_AVIF) keeps the gain map with or without ORIGINAL_AVIF
   ORIGINAL_AVIF_HDR: flagOn,
   AVIFENC_PATH: z.string().default('avifenc'),
