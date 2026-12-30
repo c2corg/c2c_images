@@ -132,10 +132,12 @@ quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
 takes seconds (`original_avif_duration_seconds`), on the upload path. Default
 is `1`. Set `0` while the UI or the API do not accept the `.avif` originals.
 
-`ORIGINAL_AVIF_HDR`: on by default (with `ORIGINAL_AVIF`), `0` to drop the gain
-map of the HDR photos. A JPEG with a gain map is stored as an AVIF with its gain
-map, at `AVIF_QUALITY` and a gain map quality of 40, in 2 to 5 s for 12 MP.
-Under the pixel budget and
+`ORIGINAL_AVIF_HDR`: on by default, `0` to drop the gain map of the HDR photos
+in AVIF. Storing their originals as AVIF also needs `ORIGINAL_AVIF`; their BI
+AVIF thumbnail (`GENERATE_AVIF`) only needs `ORIGINAL_AVIF_HDR`, also with JPEG
+originals (`ORIGINAL_AVIF=0`). With `ORIGINAL_AVIF`, a JPEG with a gain map is
+stored as an AVIF with its gain map, at `AVIF_QUALITY` and a gain map quality of
+40, in 2 to 5 s for 12 MP. Under the pixel budget and
 upright, `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default `avifenc`)
 encodes the JPEG; over the budget or turned by its EXIF orientation, sharp makes
 the upright, reduced base and gain map (at the same scale), and the helper
