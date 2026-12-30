@@ -1,3 +1,4 @@
+import { runInBackground } from '../background.js';
 import { log } from '../log.js';
 import { promRegeneratedThumbnailsCounter } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
@@ -36,10 +37,12 @@ const regenerateThumbnails = async (key: string, missing: Set<string>): Promise<
   }
 
   // the modern formats once rendered (seconds for AVIF), after the answer, as for an upload
-  allRendered
-    .then(async () => upload(modernThumbnailKeys(key)))
-    .catch(() => log.error(`Regenerating some modern thumbnails of ${key} failed`))
-    .finally(() => removeFromTemp(key).catch((error: unknown) => log.error(error)));
+  runInBackground(
+    allRendered
+      .then(async () => upload(modernThumbnailKeys(key)))
+      .catch(() => log.error(`Regenerating some modern thumbnails of ${key} failed`))
+      .finally(async () => removeFromTemp(key))
+  );
 };
 
 // Restores a deleted image and its thumbnails; false when the original has no version left

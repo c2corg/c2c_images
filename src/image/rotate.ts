@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { runInBackground } from '../background.js';
 import { ORIGINAL_AVIF_HDR } from '../config.js';
 import { log } from '../log.js';
 import { imageRotationsHistogram } from '../metrics/prometheus.js';
@@ -85,11 +86,12 @@ export const rotateImages = async (originalKey: string, newKey: string, rotation
   // the old image and its thumbnails stay: the old versions of the image document still show them, and the api
   // deletes them with the document
 
-  allRendered
-    .then(async () => Promise.all([tempStorage.delete(newKey), uploadModernThumbnails(newKey)]))
-    .catch(async () => {
-      log.error(`Uploading some modern thumbnails for ${newKey} failed`);
-      await removeFromTemp(newKey);
-    })
-    .catch((error: unknown) => log.error(error));
+  runInBackground(
+    allRendered
+      .then(async () => Promise.all([tempStorage.delete(newKey), uploadModernThumbnails(newKey)]))
+      .catch(async () => {
+        log.error(`Uploading some modern thumbnails for ${newKey} failed`);
+        await removeFromTemp(newKey);
+      })
+  );
 };

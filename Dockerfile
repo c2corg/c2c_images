@@ -67,4 +67,6 @@ USER node
 # no curl in the slim image: Node checks the health endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["node", "-e", "fetch('http://localhost:' + process.env.SERVICE_PORT + '/ping').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-CMD ["dumb-init", "node", "server.js"]
+# --single-child: SIGTERM goes to Node only, which waits for its work in progress (shutdown.ts). By default dumb-init
+# also sends it to avifenc and to the helper, which would stop the HDR encodes in progress.
+CMD ["dumb-init", "--single-child", "node", "server.js"]

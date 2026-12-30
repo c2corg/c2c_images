@@ -410,6 +410,11 @@ Liberation Sans, Calibri with Carlito, and so on. `fonts/local.conf` maps the
 other names the SVGs of the site use to the closest installed font
 (Verdana: DejaVu Sans, Illustrator's `Arial-BoldMT`: Liberation Sans bold...).
 
+On SIGTERM, the service refuses new requests and finishes the work in progress
+for up to 35 s: the requests, the AVIF thumbnails rendered after the answers and
+the delayed retry of `/publish`. Give the container a longer stop grace period
+(Docker's default is 10 s): `stop_grace_period: 40s` in Docker Compose.
+
 ## Creating a version
 
 1. A pull request with the new version in package.json and package-lock.json
