@@ -194,7 +194,9 @@ export const removePrivateExif = (tiff: Buffer): boolean => {
       for (const [exifEntry, exifTag] of entries(uint32(entry + 8))) {
         const noteSize = uint32(exifEntry + 4);
         const note = uint32(exifEntry + 8);
-        if (exifTag === MAKER_NOTE && noteSize > 4 && inside(note, noteSize)) {
+        // the count is the size for the types of one byte only (UNDEFINED in the photos): the others are blanked
+        const bytes = TYPE_SIZES.get(uint16(exifEntry + 2)) === 1;
+        if (exifTag === MAKER_NOTE && bytes && noteSize > 4 && inside(note, noteSize)) {
           tiff.set(keepAppleTags(tiff.subarray(note, note + noteSize)), note);
         } else if (PRIVATE_EXIF_TAGS.has(exifTag)) {
           blankValue(exifEntry);

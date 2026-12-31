@@ -6,11 +6,12 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, describe, expect, test } from 'vitest';
 
+import { waitForBackground } from '../../../src/background.js';
 import { app } from '../../../src/http/app.js';
 import { autoOrient } from '../../../src/image/autoorient.js';
 import { convertImage } from '../../../src/image/convert.js';
 import { reduceOriginal } from '../../../src/image/original.js';
-import { removePrivateMetadata, removePrivateXmp } from '../../../src/image/private-metadata.js';
+import { removePrivateExif, removePrivateMetadata, removePrivateXmp } from '../../../src/image/private-metadata.js';
 import { rotateImages } from '../../../src/image/rotate.js';
 import { readViewXmp, viewXmp } from '../../../src/image/view-metadata.js';
 import { activeStorage } from '../../../src/storage/storage.js';
@@ -102,6 +103,8 @@ describe('the framing of a photo is kept, its position is not', () => {
       await expectFraming(stored);
       await expectFramingXmp(stored);
 
+      // the end of the upload deletes its temporary original, which the rotation uses under the same name
+      await waitForBackground(30_000);
       await activeStorage.put(key, stored);
       const newKey = key.replace(/_\d+\./, '_888888.');
       await rotateImages(key, newKey, '90');
@@ -121,6 +124,33 @@ describe('the framing of a photo is kept, its position is not', () => {
     const output = path.join(dir, 'webp.avif');
     expect(await convertImage(file, 'webp', output)).toBe('avif');
     await expectFramingXmp(output);
+  });
+});
+
+describe('MakerNote', () => {
+  // its count is a number of values, not of bytes
+  test.each([
+    ['SHORT', 3, 2],
+    ['LONG', 4, 4]
+  ])('of type %s is blanked as a whole', (_, type, size) => {
+    const secret = Buffer.alloc(32, 'S');
+    const tiff = Buffer.alloc(44 + secret.length);
+    tiff.write('MM\0*', 'latin1');
+    tiff.writeUInt32BE(8, 4);
+    tiff.writeUInt16BE(1, 8);
+    // the Exif IFD at 26, right after the first one, and its only value at 44
+    tiff.writeUInt16BE(0x8769, 10);
+    tiff.writeUInt16BE(4, 12);
+    tiff.writeUInt32BE(1, 14);
+    tiff.writeUInt32BE(26, 18);
+    tiff.writeUInt16BE(1, 26);
+    tiff.writeUInt16BE(0x927c, 28);
+    tiff.writeUInt16BE(type, 30);
+    tiff.writeUInt32BE(secret.length / size, 32);
+    tiff.writeUInt32BE(44, 36);
+    secret.copy(tiff, 44);
+    expect(removePrivateExif(tiff)).toBe(true);
+    expect(tiff.subarray(44).every(byte => byte === 0)).toBe(true);
   });
 });
 
@@ -149,6 +179,18 @@ describe('XMP', () => {
   test('viewXmp gives nothing without framing, nor a value that is not a number or a word', () => {
     expect(viewXmp('<rdf:Description dc:rights="Me"/>')).toBeUndefined();
     expect(viewXmp('<rdf:Description GPano:ProjectionType="a&lt;b"/>')).toBeUndefined();
+  });
+
+  test('viewXmp knows the properties by their namespace, not by its prefix', () => {
+    const panorama = 'http://ns.google.com/photos/1.0/panorama/';
+    const xmp = viewXmp(
+      `<rdf:Description xmlns:p="${panorama}" p:ProjectionType="cylindrical"><p:PoseHeadingDegrees>12</p:PoseHeadingDegrees></rdf:Description>`
+    );
+    expect(xmp).toContain(`xmlns:GPano="${panorama}"`);
+    expect(xmp).toContain('GPano:ProjectionType="cylindrical"');
+    expect(xmp).toContain('GPano:PoseHeadingDegrees="12"');
+    // the usual prefix of another namespace
+    expect(viewXmp('<a xmlns:GPano="http://example.com/" GPano:ProjectionType="cylindrical"/>')).toBeUndefined();
   });
 
   test('removePrivateXmp keeps the direction', () => {
