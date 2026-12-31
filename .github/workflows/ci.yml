@@ -105,31 +105,43 @@ jobs:
     # a version bump merged on main releases it: its tag is created here, and publish and create-release do the rest
     # (in this run: a tag pushed by the token of a workflow does not start another one)
     needs: [test, docker]
-    if: "github.ref == 'refs/heads/main'"
+    if: "github.ref == 'refs/heads/main' && github.repository == 'c2corg/c2c_images'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
+      # empty when this run releases nothing
       version: ${{ steps.tag.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Tag the version of package.json if it is a new one
+        with:
+          fetch-depth: 0
+      - name: Tag the version of package.json if this push changed it
         id: tag
         run: |
           version="v$(jq -r .version package.json)"
-          # the commit an existing tag is on: none for a new version, this one when the whole run is started again
-          tagged=$(git ls-remote origin "refs/tags/$version^{}" | cut -f1)
+          # only the push that changes the version releases it: the run of a later merge can reach this step first, and
+          # would release more than the bump
+          previous="v$(git show "$BEFORE:package.json" | jq -r .version)"
+          if [ "$version" = "$previous" ]; then
+            echo "$version: no version change"
+            exit 0
+          fi
           if [ -z "$(git ls-remote origin "refs/tags/$version")" ]; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git tag -a "$version" -m "$version"
             git push origin "refs/tags/$version"
-          elif [ "$tagged" != "$GITHUB_SHA" ]; then
-            echo "$version is already released"
+          # an existing tag: pushed by hand, its own run releases it, unless this whole run is started again after it
+          # created the tag
+          elif [ "$GITHUB_RUN_ATTEMPT" = 1 ] || [ "$(git ls-remote origin "refs/tags/$version^{}" | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "$version is already tagged"
             exit 0
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }}
 
   publish:
     # only publish if tests passed
@@ -150,10 +162,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: c2corg/c2c_images
+          # a release from main adds its version and latest to the main tag (a tag run gets latest from type=ref)
           tags: |
             type=ref,event=tag,priority=610
             type=ref,event=branch,priority=600
             type=raw,value=${{ needs.tag.outputs.version }},enable=${{ needs.tag.outputs.version != '' }},priority=610
+            type=raw,value=latest,enable=${{ needs.tag.outputs.version != '' }}
       - name: Publish the docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
