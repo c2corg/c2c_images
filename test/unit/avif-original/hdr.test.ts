@@ -52,7 +52,7 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(fs.readFileSync(file).subarray(4, 8).toString()).toBe('ftyp');
     expect(tools()).toEqual(['--ignore-xmp']);
     // ORIGINAL_AVIF_QUALITY, the quality of the gain map, and the tuning of sharp
-    expect(args()).toContain('-q 70 --qgain-map 60 ');
+    expect(args()).toContain('-q 75 --qgain-map 60 ');
     expect(args()).toContain(' -a color:tune=iq -- ');
     expect(fs.existsSync(`${file}.avif`)).toBe(false);
   });
@@ -90,7 +90,7 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(fs.readFileSync(file).subarray(4, 8).toString()).toBe('ftyp');
     expect(tools()).toEqual(['compose']);
     // ORIGINAL_AVIF_QUALITY, the quality of the gain map and the speed
-    expect(args()).toMatch(/ 70 60 6$/);
+    expect(args()).toMatch(/ 75 60 6$/);
     // the temporary images of the helper are removed
     expect(fs.readdirSync(dir).filter(name => name.startsWith('large.jpg'))).toEqual(['large.jpg']);
   }, 60_000);

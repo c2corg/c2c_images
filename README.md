@@ -198,7 +198,7 @@ per format: the scales differ. Defaults are `82` (JPEG, through mozjpeg),
 `4`, for files of the same size.
 
 `ORIGINAL_AVIF_QUALITY`: Quality of the AVIF originals (`ORIGINAL_AVIF`), also
-when they are rotated. Default is `70`, over the thumbnails, which are encoded
+when they are rotated. Default is `75`, over the thumbnails, which are encoded
 from them: the losses of both add up.
 
 `AVIF_QUALITY_DRAWING`: Quality of the AVIF thumbnails of SVG drawings

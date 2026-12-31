@@ -27,7 +27,7 @@ describe('configuration', () => {
       THUMBNAILS_PUBLISH_DELAY: 20000,
       JPEG_QUALITY: 82,
       AVIF_QUALITY: 55,
-      ORIGINAL_AVIF_QUALITY: 70,
+      ORIGINAL_AVIF_QUALITY: 75,
       WEBP_QUALITY: 80,
       AVIF_EFFORT: 3,
       INCOMING_CLEANUP: 'auto',
