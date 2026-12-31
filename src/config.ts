@@ -86,7 +86,12 @@ const Env = z.object({
 
   TEMP_FOLDER: z.string().default(`${os.tmpdir()}/images/temp`),
   // in bytes
-  MAX_UPLOAD_SIZE: positiveInt(20 * 1024 * 1024),
+  // Keep in sync, the upload limit is in three places:
+  // - here;
+  // - c2c_ui: MAX_UPLOAD_BYTES (src/js/upload-file.ts), the same value;
+  // - v6-docker-compose: std.cache_req_body (images/v7/c2corg_varnish/vcl/processing.vcl), a little more: it counts the
+  //   whole request, with the form around the file, and closes the connection without an answer over it.
+  MAX_UPLOAD_SIZE: positiveInt(10_000_000),
   // width x height x frames of an uploaded image, against decompression bombs. The originals are reduced to 16 megapixels
   // at most (#1205): 100 leaves room for large panoramas and the 50 to 200 megapixel modes of the phones (JPEG).
   MAX_IMAGE_PIXELS: positiveInt(100_000_000),

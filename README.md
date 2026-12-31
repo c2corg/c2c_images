@@ -217,7 +217,8 @@ to s3. Default is `public, max-age=3600`.
 This is currently only for the `/upload` endpoint. Default is `*`.
 
 `MAX_UPLOAD_SIZE`: Maximum size of an uploaded file, in bytes (413 above).
-Default is `20971520` (20 MiB).
+Default is `10000000` (10 MB). Keep it in sync with c2c_ui and Varnish: see
+`src/config.ts`.
 
 `MAX_IMAGE_PIXELS`: Maximum width x height x frames of an uploaded image
 (400 above), against decompression bombs. Default is `100000000` (100

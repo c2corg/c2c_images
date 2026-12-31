@@ -12,7 +12,7 @@ describe('configuration', () => {
       METRICS_PORT: 8081,
       METRICS_PATH: '/metrics',
       DISABLE_PROMETHEUS_METRICS: false,
-      MAX_UPLOAD_SIZE: 20 * 1024 * 1024,
+      MAX_UPLOAD_SIZE: 10_000_000,
       MAX_IMAGE_PIXELS: 100_000_000,
       MAX_HEIC_PIXELS: 50_000_000,
       IMAGE_TIMEOUT: 40,
