@@ -120,6 +120,8 @@ const Env = z.object({
   // The AVIF originals, over the thumbnails: these are encoded from them, and would add up the losses of both (blocks and
   // bands in the smooth areas, the sky or the snow in the shade)
   ORIGINAL_AVIF_QUALITY: quality(75),
+  // The originals with a gain map: encoded faster (HDR_ORIGINAL_SPEED), which loses more at the same quality, hence higher
+  ORIGINAL_AVIF_HDR_QUALITY: quality(80),
   // SVG drawings (embedded raster under half of the drawing): lines and text stay sharp (#1198)
   AVIF_QUALITY_DRAWING: quality(80),
   WEBP_QUALITY: quality(80),
@@ -206,6 +208,7 @@ export const {
   JPEG_QUALITY,
   AVIF_QUALITY,
   ORIGINAL_AVIF_QUALITY,
+  ORIGINAL_AVIF_HDR_QUALITY,
   AVIF_QUALITY_DRAWING,
   WEBP_QUALITY,
   AVIF_EFFORT,

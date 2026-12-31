@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import type { Sharp } from 'sharp';
 
-import { AVIF_EFFORT, AVIF_GAINMAP_PATH, AVIF_QUALITY } from '../config.js';
+import { AVIF_EFFORT, AVIF_GAINMAP_PATH, AVIF_QUALITY, ORIGINAL_AVIF_HDR_QUALITY } from '../config.js';
 
 import { runNativeTool } from './native-tool.js';
 import { openImage } from './sharp.js';
@@ -13,6 +13,8 @@ import { readViewXmp } from './view-metadata.js';
 export const GAIN_MAP_QUALITY = 60;
 // libaom speed matching the effort of sharp
 export const AVIF_SPEED = 9 - AVIF_EFFORT;
+// The originals are encoded on the upload path, while the user waits: 3 to 4 times faster than at 6
+export const HDR_ORIGINAL_SPEED = 8;
 // The tuning of sharp, for avifenc (the helper sets it too): libavif only uses it by default from libaom 3.13 (Debian 13
 // has 3.12), and its other default, ssim, leaves blocks in the smooth areas. Needs libaom 3.12.
 export const AVIFENC_TUNE = ['-a', 'color:tune=iq'];
@@ -138,9 +140,10 @@ export interface ComposeOptions {
   output: string;
   /** rotation (degrees) applied to the base, applied to the gain map too */
   angle?: number;
-  /** quality of the base, AVIF_QUALITY by default */
-  quality?: number;
-  /** an original, not a thumbnail: the framing of the photo is kept (readViewXmp) */
+  /**
+   * an original, not a thumbnail: the framing of the photo is kept (readViewXmp), and it has its own quality and speed
+   * (ORIGINAL_AVIF_HDR_QUALITY, HDR_ORIGINAL_SPEED)
+   */
   original?: boolean;
 }
 
@@ -154,7 +157,6 @@ export const composeHdrAvif = async ({
   base,
   output,
   angle = 0,
-  quality = AVIF_QUALITY,
   original = false
 }: ComposeOptions): Promise<void> => {
   const basePng = `${output}.base.png`;
@@ -197,9 +199,9 @@ export const composeHdrAvif = async ({
       basePng,
       gainMapPng,
       output,
-      String(quality),
+      String(original ? ORIGINAL_AVIF_HDR_QUALITY : AVIF_QUALITY),
       String(GAIN_MAP_QUALITY),
-      String(AVIF_SPEED)
+      String(original ? HDR_ORIGINAL_SPEED : AVIF_SPEED)
     ]);
     if (!(await avifHasGainMap(output))) {
       throw new Error('The AVIF written has no gain map.');

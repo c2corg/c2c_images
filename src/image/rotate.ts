@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { runInBackground } from '../background.js';
-import { ORIGINAL_AVIF_HDR, ORIGINAL_AVIF_QUALITY } from '../config.js';
+import { ORIGINAL_AVIF_HDR } from '../config.js';
 import { log } from '../log.js';
 import { imageRotationsHistogram } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
@@ -49,7 +49,6 @@ const rotateImage = async (file: string, rotatedFile: string, angle: number): Pr
           base: openImage(file).autoOrient().rotate(angle).keepExif().keepIccProfile(),
           output: rotatedFile,
           angle,
-          quality: ORIGINAL_AVIF_QUALITY,
           original: true
         });
         return;

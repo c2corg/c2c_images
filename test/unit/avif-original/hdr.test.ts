@@ -51,8 +51,8 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(await jpegToAvifOriginal(file)).toBe(true);
     expect(fs.readFileSync(file).subarray(4, 8).toString()).toBe('ftyp');
     expect(tools()).toEqual(['--ignore-xmp']);
-    // ORIGINAL_AVIF_QUALITY, the quality of the gain map, and the tuning of sharp
-    expect(args()).toContain('-q 75 --qgain-map 60 ');
+    // ORIGINAL_AVIF_HDR_QUALITY, the quality of the gain map, HDR_ORIGINAL_SPEED, and the tuning of sharp
+    expect(args()).toContain('-q 80 --qgain-map 60 -s 8 ');
     expect(args()).toContain(' -a color:tune=iq -- ');
     expect(fs.existsSync(`${file}.avif`)).toBe(false);
   });
@@ -89,8 +89,8 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(await jpegToAvifOriginal(file)).toBe(true);
     expect(fs.readFileSync(file).subarray(4, 8).toString()).toBe('ftyp');
     expect(tools()).toEqual(['compose']);
-    // ORIGINAL_AVIF_QUALITY, the quality of the gain map and the speed
-    expect(args()).toMatch(/ 75 60 6$/);
+    // ORIGINAL_AVIF_HDR_QUALITY, the quality of the gain map and HDR_ORIGINAL_SPEED
+    expect(args()).toMatch(/ 80 60 8$/);
     // the temporary images of the helper are removed
     expect(fs.readdirSync(dir).filter(name => name.startsWith('large.jpg'))).toEqual(['large.jpg']);
   }, 60_000);
@@ -120,7 +120,7 @@ describe('the BI thumbnail of a photo with a gain map', () => {
   test('is composed with the gain map when the base is not cropped', async () => {
     await thumbnail('inside.jpg', 'inside');
     expect(tools()).toEqual(['compose']);
-    // at AVIF_QUALITY, not the quality of the originals
+    // at AVIF_QUALITY and the speed of AVIF_EFFORT, not those of the originals
     expect(args()).toMatch(/ 55 60 6$/);
     // not the SDR thumbnail that createThumbnail falls back to when the composition fails
     expect(await avifHasGainMap(path.join(dir, 'insideBI.avif'))).toBe(true);
