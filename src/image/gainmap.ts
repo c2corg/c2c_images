@@ -7,6 +7,7 @@ import { AVIF_EFFORT, AVIF_GAINMAP_PATH, AVIF_QUALITY } from '../config.js';
 
 import { runNativeTool } from './native-tool.js';
 import { openImage } from './sharp.js';
+import { readViewXmp } from './view-metadata.js';
 
 // quality of the gain map: at 40, its blocks show in the smooth areas on an HDR screen
 export const GAIN_MAP_QUALITY = 60;
@@ -139,6 +140,8 @@ export interface ComposeOptions {
   angle?: number;
   /** quality of the base, AVIF_QUALITY by default */
   quality?: number;
+  /** an original, not a thumbnail: the framing of the photo is kept (readViewXmp) */
+  original?: boolean;
 }
 
 /**
@@ -151,7 +154,8 @@ export const composeHdrAvif = async ({
   base,
   output,
   angle = 0,
-  quality = AVIF_QUALITY
+  quality = AVIF_QUALITY,
+  original = false
 }: ComposeOptions): Promise<void> => {
   const basePng = `${output}.base.png`;
   const gainMapPng = `${output}.gainmap.png`;
@@ -176,7 +180,9 @@ export const composeHdrAvif = async ({
     // the base first: its size gives the scale of the gain map
     const turned = angle % 180 !== 0;
     const upright = turned ? { width: autoOrient.height, height: autoOrient.width } : autoOrient;
-    const { width } = await base.png({ compressionLevel: 1 }).toFile(basePng);
+    // the helper takes it from the PNG, as the EXIF and colour profile
+    const xmp = original ? await readViewXmp(source) : undefined;
+    const { width } = await (xmp ? base.withXmp(xmp) : base).png({ compressionLevel: 1 }).toFile(basePng);
     const gain = await turnedGainMap(gainMapInput, {
       orientation: exifOrientation,
       angle,

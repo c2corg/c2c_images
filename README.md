@@ -39,7 +39,11 @@ The original image uploaded by the user is:
   the position where it was taken (GPS, also in XMP), the serial numbers nor
   the owner of the camera (nor the maker notes, which hold serial numbers): the
   originals are public, the position of an image is the one of its document.
-  The metadata is edited, the image is not re-encoded;
+  How the photo was framed is kept, to align it with the relief: focal length
+  (and its 35 mm equivalent), sensor and zoom, direction of the camera
+  (`GPSImgDirection`), and of the maker notes of iPhones the tilt
+  (`AccelerationVector`) and the strength of the HDR gain map. The
+  metadata is edited, the image is not re-encoded;
 - an SVG is sanitized: only static drawings are kept (no scripts, event
   handlers, animations or external references);
 - uniquely renamed using a timestamp and random number;
@@ -119,7 +123,8 @@ ones. Default is `0`.
 originals as before. The originals of the photos are stored as AVIF, upright,
 reduced to the pixel budget, with their EXIF
 (without the position nor the serial numbers) and colour profile, but not their
-XMP and IPTC. A JPEG upload is stored as a JPEG when the AVIF is not at
+XMP and IPTC, except the framing of the photo in the XMP: panorama (`GPano`),
+angles of the drones, direction (`src/image/view-metadata.ts`). A JPEG upload is stored as a JPEG when the AVIF is not at
 least 30 % smaller (an already well-compressed JPEG is not encoded twice); the
 opaque HEIC, WebP and TIFF uploads are always stored as AVIF. An AVIF photo
 under the pixel budget is stored as it is, not encoded again: the private

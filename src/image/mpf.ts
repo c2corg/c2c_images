@@ -88,7 +88,7 @@ const parseMpf = (jpeg: Buffer, segment: number): Mpf | undefined => {
 
 // The XMP of an image (its APP1 segments of XMP, before the image data): the namespace of the gain map in the EXIF or in a
 // comment of another image is not the gain map metadata. Empty when the segments cannot be read.
-const readXmp = (jpeg: Buffer, from: number, end: number): string => {
+export const readXmp = (jpeg: Buffer, from: number, end: number): string => {
   let xmp = '';
   let at = from + 2;
   while (at + 4 <= end && jpeg[at] === 0xff && jpeg[at + 1] !== 0xda) {

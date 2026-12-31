@@ -4,7 +4,9 @@ import zlib from 'node:zlib';
 /*
  * The originals are public: their metadata keeps what photographers want (date, camera, Artist, Copyright), not what
  * tells where they were nor who owns the camera. The position of an image is the one of its document, which its author
- * chooses (the UI reads it from the file before the upload). The metadata is edited, the pixels are not re-encoded.
+ * chooses (the UI reads it from the file before the upload). How the photo was framed is kept, to align it with the
+ * relief: focal length and sensor, direction of the camera, its tilt on iPhones. The metadata is edited, the pixels are
+ * not re-encoded.
  */
 
 // --- EXIF (TIFF structure)
@@ -17,7 +19,24 @@ const PRIVATE_EXIF_TAGS = new Set([
   0xa430, // CameraOwnerName
   0xa431, // BodySerialNumber
   0xa435, // LensSerialNumber
-  0x927c // MakerNote: the serial numbers of the brands, among others
+  0x927c // MakerNote: the serial numbers of the brands, among others (but APPLE_TAGS)
+]);
+const MAKER_NOTE = 0x927c;
+
+// The entries kept of an IFD whose others are blanked: their tag, type and number of values (another one is not kept)
+type KeptTags = ReadonlyMap<number, { type: number; count: number }>;
+// the direction of the camera, without its position
+const GPS_TAGS: KeptTags = new Map([
+  [0x10, { type: 2, count: 2 }], // GPSImgDirectionRef: true or magnetic north
+  [0x11, { type: 5, count: 1 }] // GPSImgDirection
+]);
+// the MakerNote of the iPhones: this header, then a big endian IFD with offsets from the start of the MakerNote
+const APPLE_HEADER = Buffer.from('Apple iOS\0\0\x01MM', 'latin1');
+const APPLE_TAGS: KeptTags = new Map([
+  [0x08, { type: 10, count: 3 }], // AccelerationVector: the pitch and roll of the camera
+  // HDRHeadroom and HDRGain: the strength of the HDR gain map, which the decoders ignore without them
+  [0x21, { type: 10, count: 1 }],
+  [0x30, { type: 10, count: 1 }]
 ]);
 
 // the size of a value of each TIFF type
@@ -37,9 +56,91 @@ const TYPE_SIZES = new Map([
   [13, 4]
 ]);
 
+// Blanks the GPS IFD of a TIFF structure and its values, but the entries of GPS_TAGS, put first in it
+const keepGpsTags = (tiff: Buffer, ifd: number, littleEndian: boolean): void => {
+  const uint16 = (offset: number): number => (littleEndian ? tiff.readUInt16LE(offset) : tiff.readUInt16BE(offset));
+  const uint32 = (offset: number): number => (littleEndian ? tiff.readUInt32LE(offset) : tiff.readUInt32BE(offset));
+  if (ifd + 2 > tiff.length) {
+    return;
+  }
+  const count = Math.min(uint16(ifd), Math.floor((tiff.length - ifd - 2) / 12));
+  const end = ifd + 2 + count * 12;
+  const blanked: [number, number][] = [[ifd, end]];
+  const entries: Buffer[] = [];
+  const values: [number, Buffer][] = [];
+  for (let entry = ifd + 2; entry < end; entry += 12) {
+    const type = uint16(entry + 2);
+    const size = (TYPE_SIZES.get(type) ?? 1) * uint32(entry + 4);
+    const start = uint32(entry + 8);
+    const inEntry = size <= 4;
+    if (!inEntry) {
+      if (start + size > tiff.length) {
+        continue;
+      }
+      blanked.push([start, start + size]);
+    }
+    const expected = GPS_TAGS.get(uint16(entry));
+    // a value over the IFD would be broken by the entries that move
+    if (
+      expected?.type === type &&
+      expected.count === uint32(entry + 4) &&
+      (inEntry || start >= end || start + size <= ifd)
+    ) {
+      entries.push(Buffer.from(tiff.subarray(entry, entry + 12)));
+      if (!inEntry) {
+        values.push([start, Buffer.from(tiff.subarray(start, start + size))]);
+      }
+    }
+  }
+  for (const [from, to] of blanked) {
+    tiff.fill(0, from, to);
+  }
+  // an empty IFD is valid
+  if (littleEndian) {
+    tiff.writeUInt16LE(entries.length, ifd);
+  } else {
+    tiff.writeUInt16BE(entries.length, ifd);
+  }
+  entries.forEach((entry, index) => tiff.set(entry, ifd + 2 + index * 12));
+  for (const [start, value] of values) {
+    tiff.set(value, start);
+  }
+};
+
+// The MakerNote of an iPhone with APPLE_TAGS only, the same size: everything else is blanked, known or not
+const keepAppleTags = (note: Buffer): Buffer => {
+  const kept = Buffer.alloc(note.length);
+  if (note.length < APPLE_HEADER.length + 2 || !note.subarray(0, APPLE_HEADER.length).equals(APPLE_HEADER)) {
+    return kept;
+  }
+  const ifd = APPLE_HEADER.length;
+  const count = Math.min(note.readUInt16BE(ifd), Math.floor((note.length - ifd - 2) / 12));
+  let entries = 0;
+  for (let entry = ifd + 2; entry < ifd + 2 + count * 12; entry += 12) {
+    const expected = APPLE_TAGS.get(note.readUInt16BE(entry));
+    const start = note.readUInt32BE(entry + 8);
+    const size = 8 * (expected?.count ?? 0);
+    if (
+      expected?.type === note.readUInt16BE(entry + 2) &&
+      expected.count === note.readUInt32BE(entry + 4) &&
+      start >= ifd + 2 + count * 12 &&
+      start + size <= note.length
+    ) {
+      note.copy(kept, ifd + 2 + entries * 12, entry, entry + 12);
+      note.copy(kept, start, start, start + size);
+      entries++;
+    }
+  }
+  if (entries) {
+    APPLE_HEADER.copy(kept);
+    kept.writeUInt16BE(entries, ifd);
+  }
+  return kept;
+};
+
 /**
- * Empties the GPS IFD and blanks the serial numbers and owner of a TIFF structure (the EXIF of a JPEG or PNG), in
- * place: its size does not change. Tells whether it changed.
+ * Empties the GPS IFD (but the direction of the camera) and blanks the serial numbers and owner of a TIFF structure (the
+ * EXIF of a JPEG or PNG), in place: its size does not change. Tells whether it changed.
  */
 export const removePrivateExif = (tiff: Buffer): boolean => {
   if (tiff.length < 8) {
@@ -53,12 +154,11 @@ export const removePrivateExif = (tiff: Buffer): boolean => {
   const inside = (start: number, size: number): boolean => start >= 0 && size >= 0 && start + size <= tiff.length;
   const uint16 = (offset: number): number => (littleEndian ? tiff.readUInt16LE(offset) : tiff.readUInt16BE(offset));
   const uint32 = (offset: number): number => (littleEndian ? tiff.readUInt32LE(offset) : tiff.readUInt32BE(offset));
-  let changed = false;
+  const before = Buffer.from(tiff);
 
   const zero = (start: number, size: number): void => {
-    if (inside(start, size) && tiff.subarray(start, start + size).some(byte => byte !== 0)) {
+    if (inside(start, size)) {
       tiff.fill(0, start, start + size);
-      changed = true;
     }
   };
 
@@ -89,16 +189,14 @@ export const removePrivateExif = (tiff: Buffer): boolean => {
   const ifd0 = uint32(4);
   for (const [entry, tag] of entries(ifd0)) {
     if (tag === GPS_IFD) {
-      const gps = uint32(entry + 8);
-      const gpsEntries = entries(gps);
-      for (const [gpsEntry] of gpsEntries) {
-        blankValue(gpsEntry);
-      }
-      // no entry left (an empty IFD is valid), nor any byte of the former ones
-      zero(gps, 2 + gpsEntries.length * 12);
+      keepGpsTags(tiff, uint32(entry + 8), littleEndian);
     } else if (tag === EXIF_IFD) {
       for (const [exifEntry, exifTag] of entries(uint32(entry + 8))) {
-        if (PRIVATE_EXIF_TAGS.has(exifTag)) {
+        const noteSize = uint32(exifEntry + 4);
+        const note = uint32(exifEntry + 8);
+        if (exifTag === MAKER_NOTE && noteSize > 4 && inside(note, noteSize)) {
+          tiff.set(keepAppleTags(tiff.subarray(note, note + noteSize)), note);
+        } else if (PRIVATE_EXIF_TAGS.has(exifTag)) {
           blankValue(exifEntry);
         }
       }
@@ -106,14 +204,14 @@ export const removePrivateExif = (tiff: Buffer): boolean => {
       blankValue(entry);
     }
   }
-  return changed;
+  return !tiff.equals(before);
 };
 
 // --- XMP
 
-// the GPS properties of the Exif namespace, the serial numbers and owners of the others, as attributes or elements
+// the GPS properties of the Exif namespace (but the direction of the camera), the serial numbers and owners of the others, as attributes or elements
 const PRIVATE_XMP_PROPERTIES =
-  '(?:exif:GPS\\w*|aux:SerialNumber|aux:LensSerialNumber|aux:OwnerName|exifEX:BodySerialNumber|exifEX:LensSerialNumber|exifEX:CameraOwnerName)';
+  '(?:exif:GPS(?!ImgDirection(?:Ref)?\\b)\\w*|aux:SerialNumber|aux:LensSerialNumber|aux:OwnerName|exifEX:BodySerialNumber|exifEX:LensSerialNumber|exifEX:CameraOwnerName)';
 const PRIVATE_XMP_ATTRIBUTE = new RegExp(`\\s${PRIVATE_XMP_PROPERTIES}\\s*=\\s*("[^"]*"|'[^']*')`, 'g');
 const PRIVATE_XMP_ELEMENT = new RegExp(`<(${PRIVATE_XMP_PROPERTIES})\\b[^>]*?(?:/>|>[\\s\\S]*?</\\1\\s*>)`, 'g');
 
