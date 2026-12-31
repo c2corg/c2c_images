@@ -146,8 +146,8 @@ library) encodes them. The same helper writes the BI thumbnail AVIF of an HDR
 photo with its gain map (the JPEG thumbnails stay SDR), and rotates an HDR AVIF
 original (base and gain map, a second lossy pass). Both are built in the Docker
 image. If the encoding fails, or the AVIF has no gain map (checked in its `meta`
-box), the photo is stored as an SDR one; the JPEG as uploaded when the AVIF is
-not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as the HDR AVIF
+box), the JPEG is stored, with its gain map (no second heavy encoding), as when
+the AVIF is not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as the HDR AVIF
 uploads of other tools, is rotated as an SDR one. `AVIF_TOOL_CONCURRENCY`
 (default `2`): the `avifenc` and helper processes at the same time, each with 2
 threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. To
@@ -487,8 +487,8 @@ key, address or user agent):
   `regenerated_thumbnails_total`, `rotated_images_total`,
   `reduced_originals_total` (`format`), `original_avif_total` (`outcome`:
   `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr` for an
-  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`: the photo is then stored
-  as an SDR one),
+  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`: the JPEG is then stored,
+  with its gain map),
   `original_avif_duration_seconds` (`format` as uploaded, `jpg-hdr` and
   `jpg-hdr-reduced` for the HDR JPEG by `avifenc` and by the helper, `rotate`;
   also the failed encodings);
