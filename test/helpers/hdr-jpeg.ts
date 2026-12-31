@@ -1,8 +1,84 @@
+import sharp from 'sharp';
+
+import { readMpf, type MpfEntry } from '../../src/image/mpf.js';
+
+const xmpSegment = (description: string): Buffer => {
+  const data = Buffer.from(
+    'http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x="adobe:ns:meta/">' +
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${description}</rdf:RDF></x:xmpmeta>`
+  );
+  const header = Buffer.from([0xff, 0xe1, 0, 0]);
+  header.writeUInt16BE(data.length + 2, 2);
+  return Buffer.concat([header, data]);
+};
+
+const afterStart = (jpeg: Buffer, segment: Buffer): Buffer =>
+  Buffer.concat([jpeg.subarray(0, 2), segment, jpeg.subarray(2)]);
+
+const HDRGM = 'xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"';
+
+// a grey level by quadrant (top left, top right, bottom left, bottom right): every rotation and mirror shows
+export const QUADRANTS = [40, 100, 160, 220] as const;
+
+const quadrantImage = (width: number, height: number, channels: 1 | 3): ReturnType<typeof sharp> => {
+  const pixels = Buffer.alloc(width * height * channels);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const level = QUADRANTS.at((y < height / 2 ? 0 : 2) + (x < width / 2 ? 0 : 1)) ?? 0;
+      pixels.fill(level, (y * width + x) * channels, (y * width + x + 1) * channels);
+    }
+  }
+  return sharp(pixels, { raw: { width, height, channels } });
+};
+
+export interface HdrJpegOptions {
+  width?: number;
+  height?: number;
+  orientation?: number;
+  /** of the gain map */
+  channels?: 1 | 3;
+  /** more properties of the XMP of the photo, as attributes */
+  xmp?: string;
+}
+
+/**
+ * An Ultra HDR JPEG as libvips and libavif read it: a photo and its gain map of half its size, both with the same level
+ * in each quadrant (as stored, before the EXIF orientation), the XMP of the gain map metadata.
+ */
+export const hdrJpeg = async ({
+  width = 320,
+  height = 240,
+  orientation = 1,
+  channels = 1,
+  xmp = ''
+}: HdrJpegOptions = {}): Promise<Buffer> => {
+  let gainImage = quadrantImage(width / 2, height / 2, channels);
+  if (channels === 1) {
+    gainImage = gainImage.toColourspace('b-w');
+  }
+  const gain = afterStart(
+    await gainImage.jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer(),
+    xmpSegment(
+      `<rdf:Description ${HDRGM} hdrgm:GainMapMin="0" hdrgm:GainMapMax="2" hdrgm:Gamma="1" ` +
+        'hdrgm:OffsetSDR="0.015625" hdrgm:OffsetHDR="0.015625" hdrgm:HDRCapacityMin="0" hdrgm:HDRCapacityMax="2" ' +
+        'hdrgm:BaseRenditionIsHDR="False"/>'
+    )
+  );
+  const photo = await quadrantImage(width, height, 3).withMetadata({ orientation }).jpeg({ quality: 95 }).toBuffer();
+  const item = (semantic: string, more = ''): string =>
+    `<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="${semantic}" Item:Mime="image/jpeg"${more}/></rdf:li>`;
+  const directory =
+    `<rdf:Description ${HDRGM} xmlns:Container="http://ns.google.com/photos/1.0/container/" ` +
+    `xmlns:Item="http://ns.google.com/photos/1.0/container/item/" ${xmp}><Container:Directory><rdf:Seq>` +
+    `${item('Primary')}${item('GainMap', ` Item:Length="${gain.length}"`)}</rdf:Seq></Container:Directory>` +
+    '</rdf:Description>';
+  // the MPF index first, then the XMP: a change of the size of the XMP moves the gain map
+  return ultraHdrJpeg(afterStart(photo, xmpSegment(directory)), gain);
+};
+
 // A JPEG with an HDR gain map (the phones' Ultra HDR) made of three JPEG images: the photo, an image that is not a gain
 // map (a thumbnail, a depth map...) and the gain map, which is the third. Other cameras put other images in the MPF
 // index: the gain map is not always the second one.
-
-import { readMpf, type MpfEntry } from '../../src/image/mpf.js';
 
 const MPF_ENTRY_SIZE = 16;
 const TAG_NUMBER_OF_IMAGES = 0xb001;
@@ -70,8 +146,8 @@ export const withImageBeforeGainMap = (jpeg: Buffer, decoy: Buffer): Buffer => {
 
 /**
  * A JPEG in the form of an Ultra HDR photo: `photo`, then `gain` (its gain map), listed by an MPF index (two images, its
- * MP entries at the end of the segment) put after the start of the photo. Not a photo a decoder takes for an HDR one: only
- * the structure, to test what reads and rewrites it.
+ * MP entries at the end of the segment) put after the start of the photo. A decoder takes it for an HDR one only with the
+ * gain map metadata in `gain` (hdrJpeg); else only the structure, to test what reads and rewrites it.
  */
 export const ultraHdrJpeg = (photo: Buffer, gain: Buffer): Buffer => {
   const tiff = Buffer.alloc(8 + 2 + 3 * 12 + 4 + 2 * MPF_ENTRY_SIZE);
@@ -107,4 +183,25 @@ export const ultraHdrJpeg = (photo: Buffer, gain: Buffer): Buffer => {
   tiff.writeUInt32BE(photoSize - header, entries + 24);
   segment.set(tiff, 8);
   return Buffer.concat([photo.subarray(0, 2), segment, photo.subarray(2), gain]);
+};
+
+/** The same photo with another EXIF orientation, its tag edited in place. The phones write it, also when upright. */
+export const withOrientation = (jpeg: Buffer, orientation: number): Buffer => {
+  const copy = Buffer.from(jpeg);
+  const tiff = copy.indexOf('Exif\0\0', 0, 'latin1') + 6;
+  const little = copy.toString('latin1', tiff, tiff + 2) === 'II';
+  const u16 = (at: number): number => (little ? copy.readUInt16LE(at) : copy.readUInt16BE(at));
+  const ifd = tiff + (little ? copy.readUInt32LE(tiff + 4) : copy.readUInt32BE(tiff + 4));
+  for (let tag = 0; tiff >= 6 && tag < u16(ifd); tag++) {
+    const entry = ifd + 2 + tag * 12;
+    if (u16(entry) === 0x0112) {
+      if (little) {
+        copy.writeUInt16LE(orientation, entry + 8);
+      } else {
+        copy.writeUInt16BE(orientation, entry + 8);
+      }
+      return copy;
+    }
+  }
+  throw new Error('No EXIF orientation in the photo.');
 };

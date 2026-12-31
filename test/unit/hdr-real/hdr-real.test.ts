@@ -9,14 +9,15 @@ import { afterAll, describe, expect, test } from 'vitest';
 
 import { AVIF_GAINMAP_PATH, AVIFENC_PATH, RESIZING_CONFIG } from '../../../src/config.js';
 import { app } from '../../../src/http/app.js';
-import { jpegToAvifOriginal } from '../../../src/image/avif-original.js';
+import { autoOrient as autoOrientJpeg } from '../../../src/image/autoorient.js';
+import { encodeHdrAvif, jpegToAvifOriginal } from '../../../src/image/avif-original.js';
 import { avifHasGainMap, composeHdrAvif, orientAsExif } from '../../../src/image/gainmap.js';
-import { storedSize } from '../../../src/image/original.js';
+import { reduceOriginal, storedSize } from '../../../src/image/original.js';
 import { avifCicp } from '../../../src/image/pq-avif.js';
 import { rotateImages } from '../../../src/image/rotate.js';
 import { openImage } from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
-import { withImageBeforeGainMap } from '../../helpers/hdr-jpeg.js';
+import { withImageBeforeGainMap, withOrientation } from '../../helpers/hdr-jpeg.js';
 
 // The real avifenc and helper of libavif (AVIFENC_PATH, AVIF_GAINMAP_PATH: see the Dockerfile) on HDR photos (JPEG with a
 // gain map, from the phones): HDR_SAMPLES is their folder. Not part of `npm test`: npm run test:hdr
@@ -59,6 +60,32 @@ const gainMapDifference = async (avif: string, jpeg: string, { angle = 0, compos
   return sum / expected.length;
 };
 
+// the same for the gain map of a JPEG written from another, turned and resized like it
+const jpegGainMapDifference = async (
+  output: string,
+  source: string,
+  { angle = 0, orientation = 1 } = {}
+): Promise<number> => {
+  const written = (await openImage(output).metadata()).gainMap?.image;
+  const { gainMap } = await openImage(source).metadata();
+  expect(written).toBeDefined();
+  const actual = await openImage(written ?? Buffer.alloc(0))
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const expected = await openImage(await orientAsExif(gainMap?.image ?? Buffer.alloc(0), orientation))
+    .rotate(angle)
+    .resize(actual.info.width, actual.info.height, { fit: 'fill' })
+    .toColourspace('srgb')
+    .raw()
+    .toBuffer();
+  let sum = 0;
+  expected.forEach((value, index) => {
+    sum += Math.abs(value - (actual.data.at(index) ?? 0));
+  });
+  return sum / expected.length;
+};
+
 run('HDR photos with the real tools', { timeout: 300_000 }, () => {
   test.each(photos())('%s: original, BI and rotation keep the gain map', async photo => {
     const name = path.basename(photo, path.extname(photo));
@@ -93,6 +120,39 @@ run('HDR photos with the real tools', { timeout: 300_000 }, () => {
     const turned = await openImage(rotated).metadata();
     expect([turned.width, turned.height]).toEqual([stored.height, stored.width]);
     expect(await gainMapDifference(rotated, photo, { angle: 90, composed: true })).toBeLessThan(8);
+  });
+
+  // The JPEG originals turned upright, reduced or rotated by sharp: libavif reads their gain map, for the BI thumbnail
+  test.each(photos())('%s: the JPEG encoded again keeps a gain map that libavif reads', async photo => {
+    const name = `${path.basename(photo, path.extname(photo))}-jpeg`;
+    const file = path.join(dir, `${name}.jpg`);
+    fs.writeFileSync(file, withOrientation(fs.readFileSync(photo), 6));
+    const source = path.join(dir, `${name}-source.jpg`);
+    fs.copyFileSync(file, source);
+
+    // as uploaded: upright, then reduced when over the budget
+    await autoOrientJpeg(file);
+    await reduceOriginal(file, '.jpg');
+    expect((await openImage(file).metadata()).orientation ?? 1).toBe(1);
+    expect(await jpegGainMapDifference(file, source, { orientation: 6 })).toBeLessThan(8);
+
+    const bi = RESIZING_CONFIG.find(config => config.suffix === 'BI') ?? RESIZING_CONFIG[0]!;
+    const active = process.env['ACTIVE_FOLDER'] ?? '';
+    fs.mkdirSync(active, { recursive: true });
+    fs.copyFileSync(file, path.join(active, `${name}.jpg`));
+    for (const [index, angle] of [90, -90, 180].entries()) {
+      await rotateImages(`${name}.jpg`, `${name}-${index}.jpg`, String(angle));
+      const rotated = path.join(active, `${name}-${index}.jpg`);
+      expect(await jpegGainMapDifference(rotated, file, { angle })).toBeLessThan(8);
+      fs.copyFileSync(rotated, path.join(dir, `${name}-${index}.jpg`));
+      await createThumbnail(dir, `${name}-${index}.jpg`, bi, '.avif');
+      expect(await avifHasGainMap(path.join(dir, `${name}-${index}BI.avif`))).toBe(true);
+      expect(
+        await gainMapDifference(path.join(dir, `${name}-${index}BI.avif`), rotated, { composed: true })
+      ).toBeLessThan(8);
+    }
+    // avifenc reads it too: throws when its AVIF has no gain map
+    await encodeHdrAvif(file, path.join(dir, `${name}.avif`));
   });
 
   // Some cameras list other images than the photo and its gain map in the MPF index, and the gain map is not the second:

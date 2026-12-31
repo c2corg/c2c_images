@@ -125,7 +125,7 @@ opaque HEIC, WebP and TIFF uploads are always stored as AVIF. An AVIF photo
 under the pixel budget is stored as it is, not encoded again: the private
 properties of its EXIF and XMP are blanked in place (the others are encoded
 again). A JPEG with an HDR gain map is kept as
-it is (the encoder of sharp would drop the gain map), unless
+it is (the AVIF encoder of sharp would drop the gain map), unless
 `ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The thumbnails of an AVIF
 original are JPEG (as for an SVG) and AVIF, with the
 quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
@@ -155,6 +155,12 @@ Linux, out of memory, these processes are killed before the service
 (`oom_score_adj`). To
 check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
 AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `1`.
+
+A JPEG with a gain map stays HDR when it is encoded again (turned upright from
+its EXIF orientation, reduced to the pixel budget, rotated), whatever
+`ORIGINAL_AVIF_HDR`: the gain map is turned and scaled with the photo, its
+metadata (XMP, ISO 21496-1) copied from the file (`src/image/gainmap-jpeg.ts`).
+If that fails, the photo is stored as an SDR one.
 
 An HDR AVIF without a gain map (PQ or HLG, as the HDR photos of some cameras and
 tools) is stored as it is, and its AVIF thumbnails keep its colour space: sharp

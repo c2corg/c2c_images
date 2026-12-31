@@ -7,6 +7,7 @@ import { imageRotationsHistogram } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
 
 import { writeAvifOriginal } from './avif-original.js';
+import { keepGainMap } from './gainmap-jpeg.js';
 import { avifHasGainMap, composeHdrAvif } from './gainmap.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
 import { removeFromTemp } from './temp.js';
@@ -29,7 +30,7 @@ const rotateAnimatedGif = async (file: string, rotatedFile: string, angle: numbe
     .toFile(rotatedFile);
 };
 
-// upright first (EXIF orientation), then the rotation asked; the other metadata kept
+// upright first (EXIF orientation), then the rotation asked; the other metadata and the HDR gain map kept
 const rotateImage = async (file: string, rotatedFile: string, angle: number): Promise<void> => {
   const ext = path.extname(file);
   const { pages = 1 } = await openImage(file).metadata();
@@ -60,6 +61,9 @@ const rotateImage = async (file: string, rotatedFile: string, angle: number): Pr
   await encode(openImage(file).autoOrient().rotate(angle).keepMetadata(), ext, { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(
     rotatedFile
   );
+  if (ext === '.jpg') {
+    await keepGainMap(file, rotatedFile, angle);
+  }
 };
 
 export const rotateImages = async (originalKey: string, newKey: string, rotation: string): Promise<void> => {
