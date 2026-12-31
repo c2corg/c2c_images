@@ -2,11 +2,11 @@ import fs from 'node:fs';
 
 import type { Sharp } from 'sharp';
 
-import { AVIF_QUALITY, AVIFENC_PATH, ORIGINAL_AVIF, ORIGINAL_AVIF_HDR } from '../config.js';
+import { AVIFENC_PATH, ORIGINAL_AVIF, ORIGINAL_AVIF_HDR, ORIGINAL_AVIF_QUALITY } from '../config.js';
 import { log } from '../log.js';
 import { promOriginalAvifCounter, promOriginalAvifDuration } from '../metrics/prometheus.js';
 
-import { AVIF_SPEED, GAIN_MAP_QUALITY, avifHasGainMap, composeHdrAvif } from './gainmap.js';
+import { AVIF_SPEED, AVIFENC_TUNE, GAIN_MAP_QUALITY, avifHasGainMap, composeHdrAvif } from './gainmap.js';
 import { runNativeTool } from './native-tool.js';
 import { storedSize, type Size } from './original.js';
 import { removePrivateExif, removePrivateXmp } from './private-metadata.js';
@@ -31,7 +31,9 @@ export const writeAvifOriginal = async (
   const end = promOriginalAvifDuration.startTimer({ format });
   try {
     // `icc: false` for an image converted to sRGB: its pixels no longer are in the profile of the file
-    await encode(icc ? image.keepExif().keepIccProfile() : image.keepExif(), '.avif').toFile(output);
+    await encode(icc ? image.keepExif().keepIccProfile() : image.keepExif(), '.avif', {
+      avif: ORIGINAL_AVIF_QUALITY
+    }).toFile(output);
   } finally {
     end();
   }
@@ -115,13 +117,14 @@ export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void>
     await runNativeTool(AVIFENC_PATH, [
       '--ignore-xmp',
       '-q',
-      String(AVIF_QUALITY),
+      String(ORIGINAL_AVIF_QUALITY),
       '--qgain-map',
       String(GAIN_MAP_QUALITY),
       '-s',
       String(AVIF_SPEED),
       '-j',
       '2',
+      ...AVIFENC_TUNE,
       '--',
       jpeg,
       output
@@ -156,7 +159,12 @@ const hdrJpegToAvifOriginal = async (
         if (size) {
           base = base.resize(size.width, size.height, { fit: 'fill' });
         }
-        await composeHdrAvif({ source: file, base: base.keepExif().keepIccProfile(), output: avifFile });
+        await composeHdrAvif({
+          source: file,
+          base: base.keepExif().keepIccProfile(),
+          output: avifFile,
+          quality: ORIGINAL_AVIF_QUALITY
+        });
       } finally {
         end();
       }

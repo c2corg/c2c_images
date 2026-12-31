@@ -8,10 +8,13 @@ import { AVIF_EFFORT, AVIF_GAINMAP_PATH, AVIF_QUALITY } from '../config.js';
 import { runNativeTool } from './native-tool.js';
 import { openImage } from './sharp.js';
 
-// quality of the gain map (c2corg/c2c_images#1264: 40 keeps OPPO's large gain maps to +5-12 % of the AVIF)
-export const GAIN_MAP_QUALITY = 40;
+// quality of the gain map: at 40, its blocks show in the smooth areas on an HDR screen
+export const GAIN_MAP_QUALITY = 60;
 // libaom speed matching the effort of sharp
 export const AVIF_SPEED = 9 - AVIF_EFFORT;
+// The tuning of sharp, for avifenc (the helper sets it too): libavif only uses it by default from libaom 3.13 (Debian 13
+// has 3.12), and its other default, ssim, leaves blocks in the smooth areas. Needs libaom 3.12.
+export const AVIFENC_TUNE = ['-a', 'color:tune=iq'];
 
 // a gain map is at most half the size of its image on the phones; refused when much bigger than a budget-sized photo
 const MAX_GAIN_MAP_PIXELS = 24_000_000;
