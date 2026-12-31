@@ -80,6 +80,33 @@ describe('background work', () => {
     expect(await allIn(activeStorage, modernThumbnailKeys(newKey))).toBe(true);
   }, 30_000);
 
+  test('after a failed transfer, the other ones are still waited for', async () => {
+    render.delay = 0;
+    const move = tempStorage.move.bind(tempStorage);
+    let failed: string | undefined;
+    // the first modern thumbnail cannot be stored, the others take some time
+    const spy = vi.spyOn(tempStorage, 'move').mockImplementation(async (file, destination) => {
+      if (!/\.(avif|webp)$/.test(file)) {
+        return move(file, destination);
+      }
+      if (!failed) {
+        failed = file;
+        throw new Error('storage');
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return move(file, destination);
+    });
+    try {
+      const key = await upload();
+      await waitForBackground(15_000);
+      const others = modernThumbnailKeys(key).filter(resizedKey => resizedKey !== failed);
+      expect(others.length).toBeGreaterThan(0);
+      expect(await allIn(incomingStorage, others)).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30_000);
+
   test('the delayed retry of /publish is waited for', async () => {
     render.delay = 0;
     const key = await upload();

@@ -29,7 +29,13 @@ import { restoreImage } from '../image/restore.js';
 import { rotateImages } from '../image/rotate.js';
 import { checkEmbeddedImages, sanitizeSvgFile } from '../image/svg.js';
 import { removeFromTemp } from '../image/temp.js';
-import { allThumbnailKeys, baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from '../image/thumbnails.js';
+import {
+  allSettled,
+  allThumbnailKeys,
+  baseThumbnailKeys,
+  createThumbnails,
+  modernThumbnailKeys
+} from '../image/thumbnails.js';
 import { log } from '../log.js';
 import {
   countRateLimited,
@@ -136,7 +142,7 @@ const upload = async (
   // /publish, which would leave them in the incoming storage
   const uploadModernThumbnails = async (key: string): Promise<void[]> => {
     const destination = (await activeStorage.exists(key)) ? activeStorage : incomingStorage;
-    return Promise.all([
+    return allSettled([
       tempStorage.delete(key),
       ...modernThumbnailKeys(key).map(async resizedKey => tempStorage.move(resizedKey, destination))
     ]);
@@ -309,7 +315,7 @@ router.post('/publish', apiRateLimit, ...bodyParsers, apiOnly, async (req, res) 
   if (!published) {
     const publishThumbnails = async (thumbnailKeys: string[]): Promise<string[]> => {
       const unrenderedThumbnailKeys: string[] = [];
-      await Promise.all(
+      await allSettled(
         thumbnailKeys.map(async resizedKey => {
           if (await incomingStorage.exists(resizedKey)) {
             return incomingStorage.move(resizedKey, activeStorage);

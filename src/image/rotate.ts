@@ -10,13 +10,13 @@ import { writeAvifOriginal } from './avif-original.js';
 import { avifHasGainMap, composeHdrAvif } from './gainmap.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
 import { removeFromTemp } from './temp.js';
-import { baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
+import { allSettled, baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
 
 const uploadImage = async (key: string): Promise<void> => tempStorage.move(key, activeStorage);
 const uploadOriginalAndBaseThumbnails = async (key: string): Promise<void[]> =>
   Promise.all([tempStorage.copy(key, activeStorage), ...baseThumbnailKeys(key).map(uploadImage)]);
 const uploadModernThumbnails = async (key: string): Promise<void[]> =>
-  Promise.all(modernThumbnailKeys(key).map(uploadImage));
+  allSettled(modernThumbnailKeys(key).map(uploadImage));
 
 // libvips rotates no multi-page image: the frames of an animated GIF are rotated one by one, then joined again
 const rotateAnimatedGif = async (file: string, rotatedFile: string, angle: number): Promise<void> => {
@@ -88,7 +88,7 @@ export const rotateImages = async (originalKey: string, newKey: string, rotation
 
   runInBackground(
     allRendered
-      .then(async () => Promise.all([tempStorage.delete(newKey), uploadModernThumbnails(newKey)]))
+      .then(async () => allSettled([tempStorage.delete(newKey), uploadModernThumbnails(newKey).then(() => undefined)]))
       .catch(async () => {
         log.error(`Uploading some modern thumbnails for ${newKey} failed`);
         await removeFromTemp(newKey);

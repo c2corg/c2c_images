@@ -4,7 +4,7 @@ import { promRegeneratedThumbnailsCounter } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
 
 import { removeFromTemp } from './temp.js';
-import { baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
+import { allSettled, baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
 
 const restoreThumbnail = async (key: string): Promise<{ key: string; restored: boolean }> => ({
   key,
@@ -19,7 +19,7 @@ const restoreThumbnail = async (key: string): Promise<{ key: string; restored: b
 const regenerateThumbnails = async (key: string, missing: Set<string>): Promise<void> => {
   const upload = async (keys: string[]): Promise<void> => {
     const uploaded = keys.filter(thumbnail => missing.has(thumbnail));
-    await Promise.all(uploaded.map(async thumbnail => tempStorage.copy(thumbnail, activeStorage)));
+    await allSettled(uploaded.map(async thumbnail => tempStorage.copy(thumbnail, activeStorage)));
     promRegeneratedThumbnailsCounter.inc(uploaded.length);
   };
 
