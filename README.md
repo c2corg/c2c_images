@@ -153,8 +153,8 @@ the HDR AVIF uploads of other tools, is rotated as an SDR one.
 same time, each with 2 threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds
 before one is killed. On Linux, out of memory, these processes are killed before
 the service (`oom_score_adj`). To check them on real photos:
-`HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=... AVIF_GAINMAP_PATH=... npm run test:hdr`.
-Default is `1`.
+`HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
+AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `1`.
 
 A JPEG with a gain map stays HDR when it is encoded again (turned upright from
 its EXIF orientation, reduced to the pixel budget, rotated), whatever
