@@ -428,9 +428,10 @@ the delayed retry of `/publish`. Give the container a longer stop grace period
 1. A pull request with the new version in package.json and package-lock.json
    only, merged:
    `npm version <major|minor|patch> --no-git-tag-version --ignore-scripts`.
-2. Once CI is green on main, an annotated tag `vX.Y.Z` on its merge commit,
-   pushed. CI publishes the Docker image `c2corg/c2c_images:vX.Y.Z` and
-   creates the GitHub release.
+2. CI does the rest, on the merge commit, once its tests pass: it creates the
+   annotated tag `vX.Y.Z` (when there is none yet for the version of
+   package.json), publishes the Docker image `c2corg/c2c_images:vX.Y.Z` and
+   creates the GitHub release. A tag `vX.Y.Z` pushed by hand does the last two.
 3. The deployment: the infrastructure admins deploy that version.
 
 ## AVIF backfill
