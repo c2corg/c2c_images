@@ -66,7 +66,9 @@ static avifImage * readSource(const char * path)
     } else {
         // Match avifenc: the JPEG reader derives the alternate matrix and ICC from the base.
         image->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
-        if (!avifJPEGRead(path, image, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_TRUE,
+        // The EXIF is read: the headroom of the gain map of an iPhone is in its MakerNote, without it libavif drops the gain
+        // map. It is not written: only the gain map of this image is used (compose).
+        if (!avifJPEGRead(path, image, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_FALSE,
                          AVIF_TRUE, AVIF_FALSE, SIZE_LIMIT)) {
             avifImageDestroy(image);
             return NULL;
