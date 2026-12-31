@@ -142,9 +142,9 @@ upload path. Default is `1`. Set `0` while the UI or the API do not accept the
 in AVIF. Storing their originals as AVIF also needs `ORIGINAL_AVIF`; their BI
 AVIF thumbnail (`GENERATE_AVIF`) only needs `ORIGINAL_AVIF_HDR`, also with JPEG
 originals (`ORIGINAL_AVIF=0`). With `ORIGINAL_AVIF`, a JPEG with a gain map is
-stored as an AVIF with its gain map, at `ORIGINAL_AVIF_QUALITY` and a gain map
-quality of 60, in 2 to 5 s for 12 MP. Under the pixel budget and
-upright, `avifenc` of libavif 1.4 or later, with libaom 3.12 or later for
+stored as an AVIF with its gain map, at `ORIGINAL_AVIF_HDR_QUALITY`, a gain map
+quality of 60 and speed 8 of libaom whatever `AVIF_EFFORT` (the user waits), in
+1 to 3 s for 12 MP. Under the pixel budget and upright, `avifenc` of libavif 1.4 or later, with libaom 3.12 or later for
 `tune=iq`, the tuning of sharp (`AVIFENC_PATH`, default `avifenc`),
 encodes the JPEG; over the budget or turned by its EXIF orientation, sharp makes
 the upright, reduced base and gain map (at the same scale), and the helper
@@ -204,7 +204,9 @@ per format: the scales differ. Defaults are `82` (JPEG, through mozjpeg),
 
 `ORIGINAL_AVIF_QUALITY`: Quality of the AVIF originals (`ORIGINAL_AVIF`), also
 when they are rotated. Default is `75`, over the thumbnails, which are encoded
-from them: the losses of both add up.
+from them: the losses of both add up. `ORIGINAL_AVIF_HDR_QUALITY`: the same for
+the originals with an HDR gain map (`ORIGINAL_AVIF_HDR`). Default is `80`: they
+are encoded faster, which loses more at the same quality.
 
 `AVIF_QUALITY_DRAWING`: Quality of the AVIF thumbnails of SVG drawings
 (embedded raster images under half of the drawing), for sharp lines and text.

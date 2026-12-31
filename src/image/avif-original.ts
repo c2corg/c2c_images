@@ -2,11 +2,17 @@ import fs from 'node:fs';
 
 import type { Sharp } from 'sharp';
 
-import { AVIFENC_PATH, ORIGINAL_AVIF, ORIGINAL_AVIF_HDR, ORIGINAL_AVIF_QUALITY } from '../config.js';
+import {
+  AVIFENC_PATH,
+  ORIGINAL_AVIF,
+  ORIGINAL_AVIF_HDR,
+  ORIGINAL_AVIF_HDR_QUALITY,
+  ORIGINAL_AVIF_QUALITY
+} from '../config.js';
 import { log } from '../log.js';
 import { promOriginalAvifCounter, promOriginalAvifDuration } from '../metrics/prometheus.js';
 
-import { AVIF_SPEED, AVIFENC_TUNE, GAIN_MAP_QUALITY, avifHasGainMap, composeHdrAvif } from './gainmap.js';
+import { AVIFENC_TUNE, GAIN_MAP_QUALITY, HDR_ORIGINAL_SPEED, avifHasGainMap, composeHdrAvif } from './gainmap.js';
 import { runNativeTool } from './native-tool.js';
 import { storedSize, type Size } from './original.js';
 import { removePrivateExif, removePrivateXmp } from './private-metadata.js';
@@ -107,7 +113,7 @@ export const isKeptAvif = async (file: string): Promise<boolean> => {
   return !storedSize(autoOrient) && (await openImage(file).stats()).isOpaque;
 };
 
-// avifenc: the speed of the effort of sharp (about 3 to 5 s for 12 MP, 2 threads), the quality of the gain map
+// avifenc: a fast speed (about 1 to 2 s for 12 MP, 2 threads), the quality of the gain map
 // (c2corg/c2c_images#1264). Of the XMP, only the framing of the photo is kept, as for the other AVIF originals.
 /**
  * Encodes a JPEG with a gain map (an HDR photo) as an AVIF with its gain map, by libavif, which sharp cannot: its
@@ -126,11 +132,11 @@ export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void>
       '--ignore-xmp',
       ...(xmp ? ['--xmp', xmpFile] : []),
       '-q',
-      String(ORIGINAL_AVIF_QUALITY),
+      String(ORIGINAL_AVIF_HDR_QUALITY),
       '--qgain-map',
       String(GAIN_MAP_QUALITY),
       '-s',
-      String(AVIF_SPEED),
+      String(HDR_ORIGINAL_SPEED),
       '-j',
       '2',
       ...AVIFENC_TUNE,
@@ -173,7 +179,6 @@ const hdrJpegToAvifOriginal = async (
           source: file,
           base: base.keepExif().keepIccProfile(),
           output: avifFile,
-          quality: ORIGINAL_AVIF_QUALITY,
           original: true
         });
       } finally {
