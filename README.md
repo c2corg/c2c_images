@@ -125,7 +125,7 @@ opaque HEIC, WebP and TIFF uploads are always stored as AVIF. An AVIF photo
 under the pixel budget is stored as it is, not encoded again: the private
 properties of its EXIF and XMP are blanked in place (the others are encoded
 again). A JPEG with an HDR gain map is kept as
-it is (the encoder of sharp would drop the gain map), unless
+it is (the AVIF encoder of sharp would drop the gain map), unless
 `ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The thumbnails of an AVIF
 original are JPEG (as for an SVG) and AVIF, with the
 quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
@@ -146,13 +146,21 @@ library) encodes them. The same helper writes the BI thumbnail AVIF of an HDR
 photo with its gain map (the JPEG thumbnails stay SDR), and rotates an HDR AVIF
 original (base and gain map, a second lossy pass). Both are built in the Docker
 image. If the encoding fails, or the AVIF has no gain map (checked in its `meta`
-box), the photo is stored as an SDR one; the JPEG as uploaded when the AVIF is
-not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as the HDR AVIF
-uploads of other tools, is rotated as an SDR one. `AVIF_TOOL_CONCURRENCY`
-(default `2`): the `avifenc` and helper processes at the same time, each with 2
-threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. To
-check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
+box), the JPEG is stored, with its gain map (no second heavy encoding), as when
+the AVIF is not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as
+the HDR AVIF uploads of other tools, is rotated as an SDR one.
+`AVIF_TOOL_CONCURRENCY` (default `2`): the `avifenc` and helper processes at the
+same time, each with 2 threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds
+before one is killed. On Linux, out of memory, these processes are killed before
+the service (`oom_score_adj`). To check them on real photos:
+`HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
 AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `1`.
+
+A JPEG with a gain map stays HDR when it is encoded again (turned upright from
+its EXIF orientation, reduced to the pixel budget, rotated), whatever
+`ORIGINAL_AVIF_HDR`: the gain map is turned and scaled with the photo, its
+metadata (XMP, ISO 21496-1) copied from the file (`src/image/gainmap-jpeg.ts`).
+If that fails, the photo is stored as an SDR one.
 
 An HDR AVIF without a gain map (PQ or HLG, as the HDR photos of some cameras and
 tools) is stored as it is, and its AVIF thumbnails keep its colour space: sharp
@@ -410,6 +418,11 @@ Liberation Sans, Calibri with Carlito, and so on. `fonts/local.conf` maps the
 other names the SVGs of the site use to the closest installed font
 (Verdana: DejaVu Sans, Illustrator's `Arial-BoldMT`: Liberation Sans bold...).
 
+On SIGTERM, the service refuses new requests and finishes the work in progress
+for up to 35 s: the requests, the AVIF thumbnails rendered after the answers and
+the delayed retry of `/publish`. Give the container a longer stop grace period
+(Docker's default is 10 s): `stop_grace_period: 40s` in Docker Compose.
+
 ## Creating a version
 
 1. A pull request with the new version in package.json and package-lock.json
@@ -482,8 +495,8 @@ key, address or user agent):
   `regenerated_thumbnails_total`, `rotated_images_total`,
   `reduced_originals_total` (`format`), `original_avif_total` (`outcome`:
   `avif`, `kept` for a JPEG the AVIF would not shrink enough, `hdr` for an
-  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`: the photo is then stored
-  as an SDR one),
+  HDR JPEG kept, `hdr_avif`, `hdr_kept`, `hdr_failed`: the JPEG is then stored,
+  with its gain map),
   `original_avif_duration_seconds` (`format` as uploaded, `jpg-hdr` and
   `jpg-hdr-reduced` for the HDR JPEG by `avifenc` and by the helper, `rotate`;
   also the failed encodings);

@@ -85,6 +85,44 @@ export const orientAsExif = async (gainMap: Buffer | string, orientation: number
   return image.png({ compressionLevel: 0 }).toBuffer();
 };
 
+export interface GainMapTransform {
+  /** EXIF orientation to apply, the one of the photo of the gain map (1: kept as stored) */
+  orientation: number;
+  /** rotation (degrees) applied after it */
+  angle: number;
+  /** scale of the photo */
+  scale: number;
+  /** 1 (grey) or 3 */
+  channels: number;
+}
+
+/**
+ * A gain map that follows its photo: turned as its EXIF orientation says, rotated, then scaled. Throws when it is too
+ * big to be decoded. The encoder is left to the caller.
+ */
+export const turnedGainMap = async (
+  input: Buffer | string,
+  { orientation, angle, scale, channels }: GainMapTransform
+): Promise<Sharp> => {
+  const { width = 0, height = 0 } = await openImage(input).metadata();
+  if (!width || !height || width * height > MAX_GAIN_MAP_PIXELS) {
+    throw new Error('Unsupported size of gain map.');
+  }
+  const quarter = orientation >= 5 !== (angle % 180 !== 0);
+  let gain = openImage(await orientAsExif(input, orientation));
+  if (angle % 360 !== 0) {
+    gain = gain.rotate(angle);
+  }
+  gain = gain
+    .removeAlpha()
+    .resize(
+      Math.max(1, Math.round((quarter ? height : width) * scale)),
+      Math.max(1, Math.round((quarter ? width : height) * scale)),
+      { fit: 'fill' }
+    );
+  return channels === 1 ? gain.toColourspace('b-w') : gain;
+};
+
 export interface ComposeOptions {
   /** the file whose gain map is kept: a JPEG, or an AVIF without rotation or mirror */
   source: string;
@@ -132,37 +170,16 @@ export const composeHdrAvif = async ({
     } else {
       throw new Error('No gain map.');
     }
-    const gainMapSize = await openImage(gainMapInput).metadata();
-    const gainMapPixels = (gainMapSize.width ?? 0) * (gainMapSize.height ?? 0);
-    if (!gainMapPixels || gainMapPixels > MAX_GAIN_MAP_PIXELS) {
-      throw new Error('Unsupported size of gain map.');
-    }
-
     // the base first: its size gives the scale of the gain map
     const turned = angle % 180 !== 0;
     const upright = turned ? { width: autoOrient.height, height: autoOrient.width } : autoOrient;
     const { width } = await base.png({ compressionLevel: 1 }).toFile(basePng);
-    const scale = width / upright.width;
-    const quarter = exifOrientation >= 5;
-    const gainMapWidth = turned !== quarter ? gainMapSize.height : gainMapSize.width;
-    const gainMapHeight = turned !== quarter ? gainMapSize.width : gainMapSize.height;
-
-    let gain = openImage(await orientAsExif(gainMapInput, exifOrientation));
-    if (angle % 360 !== 0) {
-      gain = gain.rotate(angle);
-    }
-    gain = gain
-      .removeAlpha()
-      .resize(
-        Math.max(1, Math.round((gainMapWidth ?? 1) * scale)),
-        Math.max(1, Math.round((gainMapHeight ?? 1) * scale)),
-        {
-          fit: 'fill'
-        }
-      );
-    if (channels === 1) {
-      gain = gain.toColourspace('b-w');
-    }
+    const gain = await turnedGainMap(gainMapInput, {
+      orientation: exifOrientation,
+      angle,
+      scale: width / upright.width,
+      channels
+    });
     await gain.png({ compressionLevel: 1 }).toFile(gainMapPng);
 
     await runNativeTool(AVIF_GAINMAP_PATH, [

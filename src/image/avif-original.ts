@@ -136,14 +136,15 @@ export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void>
 
 /**
  * A JPEG with a gain map as an AVIF with its gain map (ORIGINAL_AVIF_HDR): by avifenc under the pixel budget, and by the
- * helper over it (sharp reduces the base and the gain map). 'avif': replaced; 'kept': the AVIF is not 30 % smaller, the
- * JPEG is kept as uploaded; 'failed': the caller stores the photo as an SDR one.
+ * helper over it (sharp reduces the base and the gain map). 'avif': replaced; 'kept': the JPEG is kept as uploaded, the
+ * AVIF being not 30 % smaller, or the encoding having failed (no second heavy encoding as an SDR AVIF: the JPEG has its
+ * gain map).
  */
 const hdrJpegToAvifOriginal = async (
   file: string,
   size: Size | undefined,
   turned: boolean
-): Promise<'avif' | 'kept' | 'failed'> => {
+): Promise<'avif' | 'kept'> => {
   const avifFile = `${file}.avif`;
   try {
     // avifenc turns an EXIF orientation into a rotation of the AVIF (irot), which the gain map of the BI and of the
@@ -173,7 +174,7 @@ const hdrJpegToAvifOriginal = async (
   } catch (error) {
     log.warn(error);
     promOriginalAvifCounter.inc({ outcome: 'hdr_failed' });
-    return 'failed';
+    return 'kept';
   } finally {
     await fs.promises.rm(avifFile, { force: true });
   }
@@ -182,8 +183,8 @@ const hdrJpegToAvifOriginal = async (
 /**
  * Replaces an uploaded JPEG by an AVIF, upright and reduced to the pixel budget, when the AVIF is at least
  * 30 % smaller than the JPEG as uploaded. A JPEG with an HDR gain map is kept as it is, unless
- * ORIGINAL_AVIF_HDR (the encoder of sharp would drop the gain map); if its HDR encoding fails, it is stored as an SDR
- * photo. Tells whether the file is now an AVIF.
+ * ORIGINAL_AVIF_HDR (the AVIF encoder of sharp would drop the gain map), and if its HDR encoding fails. Tells whether
+ * the file is now an AVIF.
  */
 export const jpegToAvifOriginal = async (file: string): Promise<boolean> => {
   if (!ORIGINAL_AVIF) {
@@ -196,10 +197,7 @@ export const jpegToAvifOriginal = async (file: string): Promise<boolean> => {
       promOriginalAvifCounter.inc({ outcome: 'hdr' });
       return false;
     }
-    const outcome = await hdrJpegToAvifOriginal(file, size, orientation > 1);
-    if (outcome !== 'failed') {
-      return outcome === 'avif';
-    }
+    return (await hdrJpegToAvifOriginal(file, size, orientation > 1)) === 'avif';
   }
   let image = openImage(file).autoOrient();
   if (size) {

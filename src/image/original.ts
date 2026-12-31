@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { log } from '../log.js';
 import { promReducedOriginalsCounter, promUploadedMegapixelsHistogram } from '../metrics/prometheus.js';
 
+import { keepGainMap } from './gainmap-jpeg.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY } from './sharp.js';
 
 // Limits of the stored originals (c2corg/c2c_images#1264, formerly #1205 with a long side of 3072 px and a rule for the
@@ -57,7 +58,8 @@ export const storedSizeAsStored = ({ width, height }: Size, turned: boolean): Si
 };
 
 /**
- * Reduces a JPEG or PNG original over the budget, in place, keeping its metadata (EXIF orientation, colour profile).
+ * Reduces a JPEG or PNG original over the budget, in place, keeping its metadata (EXIF orientation, colour profile) and
+ * the HDR gain map of a JPEG.
  * The converted formats are reduced when converted (heic.ts, convert.ts); SVG are drawings. The UI reduces the images
  * itself: this is for the other clients.
  */
@@ -77,6 +79,9 @@ export const reduceOriginal = async (file: string, ext: string): Promise<void> =
     await encode(openImage(file).resize(size.width, size.height, { fit: 'fill' }).keepMetadata(), ext, {
       jpeg: ORIGINAL_JPEG_QUALITY
     }).toFile(reduced);
+    if (ext === '.jpg') {
+      await keepGainMap(file, reduced);
+    }
     await fs.promises.rename(reduced, file);
   } finally {
     await fs.promises.rm(reduced, { force: true });

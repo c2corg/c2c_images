@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import express, { Router, type RequestHandler } from 'express';
 import { rateLimit, type Options } from 'express-rate-limit';
 import createHttpError from 'http-errors';
 import multer from 'multer';
 
+import { runInBackground } from '../background.js';
 import {
   AUTH_FAILURE_RATE_LIMIT,
   AUTO_ORIENT_ORIGINAL,
@@ -27,7 +29,13 @@ import { restoreImage } from '../image/restore.js';
 import { rotateImages } from '../image/rotate.js';
 import { checkEmbeddedImages, sanitizeSvgFile } from '../image/svg.js';
 import { removeFromTemp } from '../image/temp.js';
-import { allThumbnailKeys, baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from '../image/thumbnails.js';
+import {
+  allSettled,
+  allThumbnailKeys,
+  baseThumbnailKeys,
+  createThumbnails,
+  modernThumbnailKeys
+} from '../image/thumbnails.js';
 import { log } from '../log.js';
 import {
   countRateLimited,
@@ -67,7 +75,7 @@ const limitOptions = {
 // uploads, before the file is received
 const uploadRateLimit = rateLimit({ ...limitOptions, limit: UPLOAD_RATE_LIMIT });
 // API routes: only the requests with a missing or bad secret count, against guessing it; the calls of v6_api never do.
-// The requests in progress count until they end, but HAProxy sends at most 2 at a time to an instance.
+// The requests in progress count until they end: more than the limit at once from one address are refused too.
 const apiRateLimit = rateLimit({
   ...limitOptions,
   limit: AUTH_FAILURE_RATE_LIMIT,
@@ -134,7 +142,7 @@ const upload = async (
   // /publish, which would leave them in the incoming storage
   const uploadModernThumbnails = async (key: string): Promise<void[]> => {
     const destination = (await activeStorage.exists(key)) ? activeStorage : incomingStorage;
-    return Promise.all([
+    return allSettled([
       tempStorage.delete(key),
       ...modernThumbnailKeys(key).map(async resizedKey => tempStorage.move(resizedKey, destination))
     ]);
@@ -268,14 +276,15 @@ const upload = async (
     log.debug(`${keyPrefix} - uploading original file`);
     await uploadOriginalAndBaseThumbnails(originalKey);
 
-    allRendered
-      .then(async () => uploadModernThumbnails(originalKey))
-      .catch(async (error: unknown) => {
-        log.error(error);
-        promErrorsCounter.inc({ kind: 'background' });
-        await removeFromTemp(originalKey);
-      })
-      .catch((error: unknown) => log.error(error));
+    runInBackground(
+      allRendered
+        .then(async () => uploadModernThumbnails(originalKey))
+        .catch(async (error: unknown) => {
+          log.error(error);
+          promErrorsCounter.inc({ kind: 'background' });
+          await removeFromTemp(originalKey);
+        })
+    );
   } catch (error) {
     await removeFromTemp(originalKey);
     throw error;
@@ -306,7 +315,7 @@ router.post('/publish', apiRateLimit, ...bodyParsers, apiOnly, async (req, res) 
   if (!published) {
     const publishThumbnails = async (thumbnailKeys: string[]): Promise<string[]> => {
       const unrenderedThumbnailKeys: string[] = [];
-      await Promise.all(
+      await allSettled(
         thumbnailKeys.map(async resizedKey => {
           if (await incomingStorage.exists(resizedKey)) {
             return incomingStorage.move(resizedKey, activeStorage);
@@ -325,8 +334,9 @@ router.post('/publish', apiRateLimit, ...bodyParsers, apiOnly, async (req, res) 
     // In some cases, it could be that all "modern" thumbnails are not yet generated (they are generated asyncrhonously)
     // In that case, we give it some more time to fullfill. This will be done asynchronously, and will not prevent the response to be sent.
     if (missingThumbnailKeys.length) {
-      setTimeout(() => {
-        publishThumbnails(missingThumbnailKeys)
+      runInBackground(
+        sleep(THUMBNAILS_PUBLISH_DELAY)
+          .then(async () => publishThumbnails(missingThumbnailKeys))
           .then(({ length }) => {
             if (!length) {
               return;
@@ -335,11 +345,11 @@ router.post('/publish', apiRateLimit, ...bodyParsers, apiOnly, async (req, res) 
             log.error(`${length} thumbnails could not be published for image ${key}`);
             promPublishedThumbnailsErrorCounter.inc(length);
           })
-          .catch(error => {
+          .catch((error: unknown) => {
             log.error(error);
             promErrorsCounter.inc({ kind: 'background' });
-          });
-      }, THUMBNAILS_PUBLISH_DELAY);
+          })
+      );
     }
 
     await incomingStorage.move(key, activeStorage);

@@ -136,8 +136,9 @@ const hasWideGamutProfile = async (file: string, truncated: boolean): Promise<bo
  * An additional promise (allRendered) can be used to be notified
  * when modern images are available.
  */
-// all the promises settled (no rendering still writing its file), rejected with the first error if any
-const allSettled = async (promises: Promise<void>[]): Promise<void[]> => {
+// all the promises settled (no rendering still writing its file, no transfer still going on), rejected with the first
+// error if any: Promise.all would reject at once, and the shutdown would not wait for the others
+export const allSettled = async (promises: Promise<void>[]): Promise<void[]> => {
   const results = await Promise.allSettled(promises);
   const failure = results.find(result => result.status === 'rejected');
   if (failure) {

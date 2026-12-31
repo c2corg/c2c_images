@@ -1,9 +1,10 @@
+import { runInBackground } from '../background.js';
 import { log } from '../log.js';
 import { promRegeneratedThumbnailsCounter } from '../metrics/prometheus.js';
 import { activeStorage, tempStorage } from '../storage/storage.js';
 
 import { removeFromTemp } from './temp.js';
-import { baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
+import { allSettled, baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
 
 const restoreThumbnail = async (key: string): Promise<{ key: string; restored: boolean }> => ({
   key,
@@ -18,7 +19,7 @@ const restoreThumbnail = async (key: string): Promise<{ key: string; restored: b
 const regenerateThumbnails = async (key: string, missing: Set<string>): Promise<void> => {
   const upload = async (keys: string[]): Promise<void> => {
     const uploaded = keys.filter(thumbnail => missing.has(thumbnail));
-    await Promise.all(uploaded.map(async thumbnail => tempStorage.copy(thumbnail, activeStorage)));
+    await allSettled(uploaded.map(async thumbnail => tempStorage.copy(thumbnail, activeStorage)));
     promRegeneratedThumbnailsCounter.inc(uploaded.length);
   };
 
@@ -36,10 +37,12 @@ const regenerateThumbnails = async (key: string, missing: Set<string>): Promise<
   }
 
   // the modern formats once rendered (seconds for AVIF), after the answer, as for an upload
-  allRendered
-    .then(async () => upload(modernThumbnailKeys(key)))
-    .catch(() => log.error(`Regenerating some modern thumbnails of ${key} failed`))
-    .finally(() => removeFromTemp(key).catch((error: unknown) => log.error(error)));
+  runInBackground(
+    allRendered
+      .then(async () => upload(modernThumbnailKeys(key)))
+      .catch(() => log.error(`Regenerating some modern thumbnails of ${key} failed`))
+      .finally(async () => removeFromTemp(key))
+  );
 };
 
 // Restores a deleted image and its thumbnails; false when the original has no version left

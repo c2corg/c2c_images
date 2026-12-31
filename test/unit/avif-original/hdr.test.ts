@@ -57,19 +57,22 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(fs.existsSync(`${file}.avif`)).toBe(false);
   });
 
-  test('is stored as an SDR photo when avifenc fails', async () => {
+  // no second heavy encoding as an SDR AVIF: the JPEG has its gain map
+  test('is kept as uploaded when avifenc fails', async () => {
     process.env['FAKE_AVIFENC'] = 'fail';
     const file = await photo('fail.jpg');
-    expect(await jpegToAvifOriginal(file)).toBe(true);
-    expect(await format(file)).toBe('heif');
+    const before = fs.readFileSync(file);
+    expect(await jpegToAvifOriginal(file)).toBe(false);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
     expect(fs.existsSync(`${file}.avif`)).toBe(false);
   });
 
-  test('is stored as an SDR photo when the AVIF written has no gain map', async () => {
+  test('is kept as uploaded when the AVIF written has no gain map', async () => {
     process.env['FAKE_AVIFENC'] = 'sdr';
     const file = await photo('sdr.jpg');
-    expect(await jpegToAvifOriginal(file)).toBe(true);
-    expect(await format(file)).toBe('heif');
+    const before = fs.readFileSync(file);
+    expect(await jpegToAvifOriginal(file)).toBe(false);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
   });
 
   test('over the pixel budget: reduced by sharp, encoded by the helper', async () => {
@@ -87,12 +90,13 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(tools()).toEqual(['compose']);
   });
 
-  test('over the budget, with a failing helper: stored as an SDR photo', async () => {
+  // reduced afterwards, as any JPEG (reduceOriginal)
+  test('over the budget, with a failing helper: kept as uploaded', async () => {
     process.env['FAKE_AVIFENC'] = 'fail';
     const file = await photo('large-fail.jpg', 6000, 4000);
-    expect(await jpegToAvifOriginal(file)).toBe(true);
-    expect(await format(file)).toBe('heif');
-    expect((await sharp(file).metadata()).width).toBeLessThan(6000);
+    const before = fs.readFileSync(file);
+    expect(await jpegToAvifOriginal(file)).toBe(false);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
   }, 60_000);
 });
 

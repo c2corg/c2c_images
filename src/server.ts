@@ -14,7 +14,7 @@ import {
   weakSecret
 } from './config.js';
 import { app, setShuttingDown } from './http/app.js';
-import { closeServer } from './http/shutdown.js';
+import { shutdown } from './http/shutdown.js';
 import { sharp } from './image/sharp.js';
 import { log } from './log.js';
 import { metricsApp } from './metrics/metrics.js';
@@ -29,11 +29,7 @@ const closeGracefully = async (signal: string, ...servers: Server[]): Promise<vo
 
   setShuttingDown(true);
 
-  try {
-    await Promise.all(servers.map(async server => closeServer(server)));
-  } catch (error) {
-    log.error('Error in graceful shutdown ', error);
-  }
+  await shutdown(servers);
 
   process.kill(process.pid, signal);
 };

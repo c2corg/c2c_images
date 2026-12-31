@@ -129,7 +129,8 @@ describe('convertImage', () => {
     const { output } = await convert(tiff);
     const { width, height } = await sharp(output).metadata();
     expect({ width, height }).toEqual({ width: 4608, height: 3072 });
-  });
+    // 24 megapixels read and encoded again: 4 to 5 s on a CI runner
+  }, 20_000);
 });
 
 describe('previewDataUrl', () => {

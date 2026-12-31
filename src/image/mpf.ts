@@ -10,6 +10,8 @@ const TAG_MP_ENTRY = 0xb002;
 // the MPF segment is among the first of the file, before the image data
 const HEAD_SIZE = 256 * 1024;
 const XMP_HEADER = 'http://ns.adobe.com/xap/1.0/\0';
+// the gain map metadata of ISO 21496-1 (its version only in the photo, the values in the gain map)
+const ISO_GAIN_MAP_HEADER = 'urn:iso:std:iso:ts:21496:-1\0';
 const GAIN_MAP_NAMESPACE = 'http://ns.adobe.com/hdr-gain-map/1.0/';
 
 export interface MpfEntry {
@@ -194,4 +196,89 @@ export const normalizeGainMapJpeg = async (file: string): Promise<boolean> => {
     await fs.promises.rm(normalized, { force: true });
   }
   return true;
+};
+
+// --- writing a JPEG with a gain map
+
+/** A segment of a JPEG before its image data: its marker, and the whole of it (marker and length included). */
+export interface JpegSegment {
+  marker: number;
+  bytes: Buffer;
+}
+
+/** The segments of a JPEG before its image data, and where they end. */
+export const readSegments = (jpeg: Buffer): { segments: JpegSegment[]; end: number } => {
+  const segments: JpegSegment[] = [];
+  let at = 2;
+  // APPn (0xe0 to 0xef) and the comments: the metadata, before the tables of the image
+  while (at + 4 <= jpeg.length && jpeg.readUInt8(at) === 0xff) {
+    const marker = jpeg.readUInt8(at + 1);
+    const end = at + 2 + jpeg.readUInt16BE(at + 2);
+    if ((marker < 0xe0 || marker > 0xef) && marker !== 0xfe) {
+      break;
+    }
+    if (end > jpeg.length) {
+      throw new Error('JPEG segment cut short.');
+    }
+    segments.push({ marker, bytes: jpeg.subarray(at, end) });
+    at = end;
+  }
+  return { segments, end: at };
+};
+
+const hasHeader = ({ marker, bytes }: JpegSegment, expected: number, header: string): boolean =>
+  marker === expected && bytes.toString('latin1', 4, 4 + header.length) === header;
+
+export const isXmpSegment = (segment: JpegSegment): boolean => hasHeader(segment, 0xe1, XMP_HEADER);
+export const isIsoGainMapSegment = (segment: JpegSegment): boolean => hasHeader(segment, 0xe2, ISO_GAIN_MAP_HEADER);
+export const isMpfSegment = (segment: JpegSegment): boolean => hasHeader(segment, 0xe2, 'MPF\0');
+
+// The XMP of a photo tells the length of its gain map (Container:Directory, attributes of the item of the gain map)
+export const withGainMapLength = (segment: JpegSegment, length: number): JpegSegment => {
+  const xmp = segment.bytes.toString('utf8', 4);
+  const updated = xmp.replace(/<[^<>]*:Semantic\s*=\s*["']GainMap["'][^<>]*>/g, item =>
+    item.replace(/(:Length\s*=\s*["'])\d+/, `$1${length}`)
+  );
+  if (updated === xmp) {
+    return segment;
+  }
+  const data = Buffer.from(updated, 'utf8');
+  const header = Buffer.from([0xff, 0xe1, 0, 0]);
+  header.writeUInt16BE(data.length + 2, 2);
+  return { marker: segment.marker, bytes: Buffer.concat([header, data]) };
+};
+
+/**
+ * The JPEG of an HDR photo: `segments` and the image data of the photo (from `end`), an MPF index of two images, then
+ * the gain map (a whole JPEG). The index is the last segment: the ones before it can change size without breaking it.
+ */
+export const joinGainMap = (segments: JpegSegment[], imageData: Buffer, gain: Buffer): Buffer => {
+  // big endian TIFF: an IFD of 3 entries (version, number of images, MP entries), no next one, then the 2 MP entries
+  const entriesAt = 8 + 2 + 3 * 12 + 4;
+  const tiff = Buffer.alloc(entriesAt + 2 * MPF_ENTRY_SIZE);
+  tiff.write('MM', 0, 'latin1');
+  tiff.writeUInt16BE(0x2a, 2);
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(3, 8);
+  const field = (index: number, id: number, type: number, count: number, value: number): void => {
+    const at = 10 + index * 12;
+    tiff.writeUInt16BE(id, at);
+    tiff.writeUInt16BE(type, at + 2);
+    tiff.writeUInt32BE(count, at + 4);
+    tiff.writeUInt32BE(value, at + 8);
+  };
+  field(0, 0xb000, 7, 4, Buffer.from('0100', 'latin1').readUInt32BE(0));
+  field(1, TAG_NUMBER_OF_IMAGES, 4, 1, 2);
+  field(2, TAG_MP_ENTRY, 7, 2 * MPF_ENTRY_SIZE, entriesAt);
+
+  const before = Buffer.concat([Buffer.from([0xff, 0xd8]), ...segments.map(({ bytes }) => bytes)]);
+  const mpfHeader = Buffer.from([0xff, 0xe2, 0, 0, ...Buffer.from('MPF\0', 'latin1')]);
+  mpfHeader.writeUInt16BE(mpfHeader.length - 2 + tiff.length, 2);
+  const photoSize = before.length + mpfHeader.length + tiff.length + imageData.length;
+  // the attributes: the primary image, then an image of no special type; the offsets are from the TIFF header
+  tiff.writeUInt32BE(0x030000, entriesAt);
+  tiff.writeUInt32BE(photoSize, entriesAt + 4);
+  tiff.writeUInt32BE(gain.length, entriesAt + MPF_ENTRY_SIZE + 4);
+  tiff.writeUInt32BE(photoSize - before.length - mpfHeader.length, entriesAt + MPF_ENTRY_SIZE + 8);
+  return Buffer.concat([before, mpfHeader, tiff, imageData, gain]);
 };

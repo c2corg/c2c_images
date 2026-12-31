@@ -166,7 +166,10 @@ export const removePrivateMetadataFromJpeg = (jpeg: Buffer): Buffer | undefined 
       const kept = removePrivateXmp(xmp);
       if (kept !== xmp) {
         changed = true;
-        parts.push(jpegSegment(marker, Buffer.concat([XMP_HEADER, Buffer.from(kept, 'utf8')])));
+        // padded with spaces to keep its size: the MPF index of an HDR photo gives the position of its gain map
+        const bytes = Buffer.from(kept, 'utf8');
+        const padding = Buffer.alloc(Math.max(0, data.length - XMP_HEADER.length - bytes.length), 0x20);
+        parts.push(jpegSegment(marker, Buffer.concat([XMP_HEADER, bytes, padding])));
         offset = end;
         continue;
       }
