@@ -7,34 +7,11 @@ import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 
 import { jpegToAvifOriginal, savesEnough } from '../../../src/image/avif-original.js';
 import { avifHasGainMap } from '../../../src/image/gainmap.js';
-import type * as SharpModule from '../../../src/image/sharp.js';
 import { createThumbnail } from '../../../src/image/thumbnails.js';
 
-// every image the code opens has an HDR gain map: a JPEG of the tests cannot carry one. The gain map is a real (small)
-// JPEG, as the code resizes it before the helper (a stand-in) writes the AVIF.
-vi.mock('../../../src/image/sharp.js', async importOriginal => {
-  const module = await importOriginal<typeof SharpModule>();
-  const { default: sharpModule } = await import('sharp');
-  const gainMap = await sharpModule({ create: { width: 120, height: 80, channels: 3, background: '#808080' } })
-    .greyscale()
-    .jpeg()
-    .toBuffer();
-  return {
-    ...module,
-    openImage: (
-      file: string | Buffer,
-      options?: Parameters<typeof module.openImage>[1]
-    ): ReturnType<typeof module.openImage> => {
-      const image = module.openImage(file, options);
-      const metadata = image.metadata.bind(image) as () => Promise<Awaited<ReturnType<typeof image.metadata>>>;
-      (image as { metadata: unknown }).metadata = async (): Promise<object> => ({
-        ...(await metadata()),
-        gainMap: { image: gainMap }
-      });
-      return image;
-    }
-  };
-});
+vi.mock('../../../src/image/sharp.js', async importOriginal =>
+  (await import('../../helpers/gain-map-mock.js')).withGainMap(importOriginal)
+);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdr-test-'));
 const log = path.join(dir, 'tools.log');

@@ -122,8 +122,9 @@ const Env = z.object({
   // store the originals as AVIF when that is clearly smaller (c2corg/c2c_images#1264); HEIC, WebP and TIFF always.
   // On by default: the UI and the API must accept the .avif originals first, or the deployment sets it to 0
   ORIGINAL_AVIF: flagOn,
-  // with ORIGINAL_AVIF: also store the HDR photos (JPEG with a gain map, under the pixel budget) as AVIF with their gain
-  // map, encoded by the avifenc of libavif 1.4 or later (AVIFENC_PATH); a JPEG as uploaded if it fails
+  // keep the HDR photos (JPEG with a gain map) HDR in AVIF, by libavif 1.4 or later (AVIFENC_PATH, AVIF_GAINMAP_PATH).
+  // With ORIGINAL_AVIF, their originals are stored as AVIF with their gain map (as SDR photos if it fails). Their BI AVIF
+  // thumbnail (GENERATE_AVIF) keeps the gain map with or without ORIGINAL_AVIF
   ORIGINAL_AVIF_HDR: flagOn,
   AVIFENC_PATH: z.string().default('avifenc'),
   // libavif helper of tools/avif-gainmap.c: the HDR photos over the pixel budget, their BI thumbnail and their rotation
