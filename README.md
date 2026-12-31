@@ -121,22 +121,22 @@ ones. Default is `0`.
 
 `ORIGINAL_AVIF`: on by default (c2corg/c2c_images#1264), `0` to store the
 originals as before. The originals of the photos are stored as AVIF, upright,
-reduced to the pixel budget, with their EXIF
-(without the position nor the serial numbers) and colour profile, but not their
-XMP and IPTC, except the framing of the photo in the XMP: panorama (`GPano`),
-angles of the drones, direction (`src/image/view-metadata.ts`). A JPEG upload is stored as a JPEG when the AVIF is not at
-least 30 % smaller (an already well-compressed JPEG is not encoded twice); the
-opaque HEIC, WebP and TIFF uploads are always stored as AVIF. An AVIF photo
-under the pixel budget is stored as it is, not encoded again: the private
-properties of its EXIF and XMP are blanked in place (the others are encoded
-again). A JPEG with an HDR gain map is kept as
-it is (the AVIF encoder of sharp would drop the gain map), unless
-`ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The thumbnails of an AVIF
-original are JPEG (as for an SVG) and AVIF, with the
-quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`; the original has its own
-quality, `ORIGINAL_AVIF_QUALITY`. Encoding an original
-takes seconds (`original_avif_duration_seconds`), on the upload path. Default
-is `1`. Set `0` while the UI or the API do not accept the `.avif` originals.
+reduced to the pixel budget, with their EXIF (without the position nor the
+serial numbers) and colour profile, but not their XMP and IPTC, except the
+framing of the photo in the XMP: panorama (`GPano`), angles of the drones,
+direction (`src/image/view-metadata.ts`). A JPEG upload is stored as a JPEG when
+the AVIF is not at least 30 % smaller (an already well-compressed JPEG is not
+encoded twice); the opaque HEIC, WebP and TIFF uploads are always stored as
+AVIF. An AVIF photo under the pixel budget is stored as it is, not encoded
+again: the private properties of its EXIF and XMP are blanked in place (the
+others are encoded again). A JPEG with an HDR gain map is kept as it is (the
+AVIF encoder of sharp would drop the gain map), unless `ORIGINAL_AVIF_HDR`. PNG,
+SVG and GIF are as before. The thumbnails of an AVIF original are JPEG (as for
+an SVG) and AVIF, with the quality and effort of `AVIF_QUALITY` and
+`AVIF_EFFORT`; the original has its own quality, `ORIGINAL_AVIF_QUALITY`.
+Encoding an original takes seconds (`original_avif_duration_seconds`), on the
+upload path. Default is `1`. Set `0` while the UI or the API do not accept the
+`.avif` originals.
 
 `ORIGINAL_AVIF_HDR`: on by default, `0` to drop the gain map of the HDR photos
 in AVIF. Storing their originals as AVIF also needs `ORIGINAL_AVIF`; their BI

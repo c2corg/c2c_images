@@ -66,7 +66,8 @@ const keepGpsTags = (tiff: Buffer, ifd: number, littleEndian: boolean): void => 
   const count = Math.min(uint16(ifd), Math.floor((tiff.length - ifd - 2) / 12));
   const end = ifd + 2 + count * 12;
   const blanked: [number, number][] = [[ifd, end]];
-  const entries: Buffer[] = [];
+  // one of each tag: a file can repeat them
+  const entries = new Map<number, Buffer>();
   const values: [number, Buffer][] = [];
   for (let entry = ifd + 2; entry < end; entry += 12) {
     const type = uint16(entry + 2);
@@ -79,14 +80,16 @@ const keepGpsTags = (tiff: Buffer, ifd: number, littleEndian: boolean): void => 
       }
       blanked.push([start, start + size]);
     }
-    const expected = GPS_TAGS.get(uint16(entry));
+    const tag = uint16(entry);
+    const expected = GPS_TAGS.get(tag);
     // a value over the IFD would be broken by the entries that move
     if (
       expected?.type === type &&
       expected.count === uint32(entry + 4) &&
+      !entries.has(tag) &&
       (inEntry || start >= end || start + size <= ifd)
     ) {
-      entries.push(Buffer.from(tiff.subarray(entry, entry + 12)));
+      entries.set(tag, Buffer.from(tiff.subarray(entry, entry + 12)));
       if (!inEntry) {
         values.push([start, Buffer.from(tiff.subarray(start, start + size))]);
       }
@@ -97,11 +100,11 @@ const keepGpsTags = (tiff: Buffer, ifd: number, littleEndian: boolean): void => 
   }
   // an empty IFD is valid
   if (littleEndian) {
-    tiff.writeUInt16LE(entries.length, ifd);
+    tiff.writeUInt16LE(entries.size, ifd);
   } else {
-    tiff.writeUInt16BE(entries.length, ifd);
+    tiff.writeUInt16BE(entries.size, ifd);
   }
-  entries.forEach((entry, index) => tiff.set(entry, ifd + 2 + index * 12));
+  [...entries.values()].forEach((entry, index) => tiff.set(entry, ifd + 2 + index * 12));
   for (const [start, value] of values) {
     tiff.set(value, start);
   }
@@ -186,17 +189,27 @@ export const removePrivateExif = (tiff: Buffer): boolean => {
     }
   };
 
+  // each IFD once: a file can point at the same one from thousands of entries
+  const seen = new Set<number>();
+  const isNew = (offset: number): boolean => !seen.has(offset) && !!seen.add(offset);
+
+  // a photo has one MakerNote: any other is blanked as a whole
+  let noteFiltered = false;
+
   const ifd0 = uint32(4);
   for (const [entry, tag] of entries(ifd0)) {
     if (tag === GPS_IFD) {
-      keepGpsTags(tiff, uint32(entry + 8), littleEndian);
-    } else if (tag === EXIF_IFD) {
+      if (isNew(uint32(entry + 8))) {
+        keepGpsTags(tiff, uint32(entry + 8), littleEndian);
+      }
+    } else if (tag === EXIF_IFD && isNew(uint32(entry + 8))) {
       for (const [exifEntry, exifTag] of entries(uint32(entry + 8))) {
         const noteSize = uint32(exifEntry + 4);
         const note = uint32(exifEntry + 8);
         // the count is the size for the types of one byte only (UNDEFINED in the photos): the others are blanked
         const bytes = TYPE_SIZES.get(uint16(exifEntry + 2)) === 1;
-        if (exifTag === MAKER_NOTE && bytes && noteSize > 4 && inside(note, noteSize)) {
+        if (exifTag === MAKER_NOTE && !noteFiltered && bytes && noteSize > 4 && inside(note, noteSize)) {
+          noteFiltered = true;
           tiff.set(keepAppleTags(tiff.subarray(note, note + noteSize)), note);
         } else if (PRIVATE_EXIF_TAGS.has(exifTag)) {
           blankValue(exifEntry);

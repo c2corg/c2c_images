@@ -127,6 +127,37 @@ describe('the framing of a photo is kept, its position is not', () => {
   });
 });
 
+describe('GPS IFD', () => {
+  test('repeated entries and pointers are read once, and only one of each kept', () => {
+    const count = 3000;
+    const gps = 8 + 2 + count * 12 + 4;
+    const tiff = Buffer.alloc(gps + 2 + count * 12 + 4);
+    tiff.write('MM\0*', 'latin1');
+    tiff.writeUInt32BE(8, 4);
+    tiff.writeUInt16BE(count, 8);
+    tiff.writeUInt16BE(count, gps);
+    for (let index = 0; index < count; index++) {
+      const pointer = 10 + index * 12;
+      tiff.writeUInt16BE(0x8825, pointer);
+      tiff.writeUInt16BE(4, pointer + 2);
+      tiff.writeUInt32BE(1, pointer + 4);
+      tiff.writeUInt32BE(gps, pointer + 8);
+      const entry = gps + 2 + index * 12;
+      tiff.writeUInt16BE(0x10, entry);
+      tiff.writeUInt16BE(2, entry + 2);
+      tiff.writeUInt32BE(2, entry + 4);
+      tiff.write('T', entry + 8, 'latin1');
+    }
+    const start = performance.now();
+    removePrivateExif(tiff);
+    // some ms, seconds when each pointer reads all the entries
+    expect(performance.now() - start).toBeLessThan(300);
+    expect(tiff.readUInt16BE(gps)).toBe(1);
+    expect(tiff.toString('latin1', gps + 10, gps + 11)).toBe('T');
+    expect(tiff.subarray(gps + 14).every(byte => byte === 0)).toBe(true);
+  });
+});
+
 describe('MakerNote', () => {
   // its count is a number of values, not of bytes
   test.each([
