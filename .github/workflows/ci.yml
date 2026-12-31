@@ -101,11 +101,43 @@ jobs:
         if: always()
         run: docker logs images || true
 
+  tag:
+    # a version bump merged on main releases it: its tag is created here, and publish and create-release do the rest
+    # (in this run: a tag pushed by the token of a workflow does not start another one)
+    needs: [test, docker]
+    if: "github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag the version of package.json if it is a new one
+        id: tag
+        run: |
+          version="v$(jq -r .version package.json)"
+          # the commit an existing tag is on: none for a new version, this one when the whole run is started again
+          tagged=$(git ls-remote origin "refs/tags/$version^{}" | cut -f1)
+          if [ -z "$(git ls-remote origin "refs/tags/$version")" ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag -a "$version" -m "$version"
+            git push origin "refs/tags/$version"
+          elif [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "$version is already released"
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   publish:
     # only publish if tests passed
-    needs: [test, docker]
-    # only publish images for tags and main branch
-    if: "contains(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'"
+    needs: [test, docker, tag]
+    # only publish images for tags and main branch (where tag runs; a failed one does not hold the image of main back)
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.docker.result == 'success' &&
+      (contains(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - name: Login to DockerHub
@@ -121,6 +153,7 @@ jobs:
           tags: |
             type=ref,event=tag,priority=610
             type=ref,event=branch,priority=600
+            type=raw,value=${{ needs.tag.outputs.version }},enable=${{ needs.tag.outputs.version != '' }},priority=610
       - name: Publish the docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -130,8 +163,10 @@ jobs:
           build-args: VERSION=${{ fromJSON(steps.docker_meta.outputs.json).labels['org.opencontainers.image.version'] }}
 
   create-release:
-    needs: [test, docker]
-    if: "startsWith(github.ref, 'refs/tags/v')"
+    needs: [test, docker, tag]
+    if: >-
+      !cancelled() && needs.test.result == 'success' && needs.docker.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/v') || needs.tag.outputs.version != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -143,5 +178,6 @@ jobs:
       - name: Create or update release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          tag_name: ${{ needs.tag.outputs.version || github.ref_name }}
           generate_release_notes: true
           token: ${{ secrets.GITHUB_TOKEN }}
