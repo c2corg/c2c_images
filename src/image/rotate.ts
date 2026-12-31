@@ -12,6 +12,7 @@ import { avifHasGainMap, composeHdrAvif } from './gainmap.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
 import { removeFromTemp } from './temp.js';
 import { allSettled, baseThumbnailKeys, createThumbnails, modernThumbnailKeys } from './thumbnails.js';
+import { readViewXmp } from './view-metadata.js';
 
 const uploadImage = async (key: string): Promise<void> => tempStorage.move(key, activeStorage);
 const uploadOriginalAndBaseThumbnails = async (key: string): Promise<void[]> =>
@@ -48,7 +49,8 @@ const rotateImage = async (file: string, rotatedFile: string, angle: number): Pr
           base: openImage(file).autoOrient().rotate(angle).keepExif().keepIccProfile(),
           output: rotatedFile,
           angle,
-          quality: ORIGINAL_AVIF_QUALITY
+          quality: ORIGINAL_AVIF_QUALITY,
+          original: true
         });
         return;
       } catch (error) {
@@ -56,7 +58,9 @@ const rotateImage = async (file: string, rotatedFile: string, angle: number): Pr
         log.warn(error);
       }
     }
-    await writeAvifOriginal(openImage(file).autoOrient().rotate(angle), rotatedFile, 'rotate');
+    await writeAvifOriginal(openImage(file).autoOrient().rotate(angle), rotatedFile, 'rotate', {
+      xmp: await readViewXmp(file)
+    });
     return;
   }
   await encode(openImage(file).autoOrient().rotate(angle).keepMetadata(), ext, { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(

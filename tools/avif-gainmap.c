@@ -3,7 +3,7 @@
 //   avif-gainmap compose SOURCE BASE.png GAINMAP.png OUTPUT.avif QUALITY GAINMAP_QUALITY SPEED
 //     Writes an AVIF with a gain map. The gain-map metadata (headrooms, min, max, gamma, offsets) comes from SOURCE, an
 //     AVIF or a JPEG with a gain map. The images come from sharp, resized and oriented as needed: BASE.png (with its
-//     EXIF and ICC profile, kept as they are) and GAINMAP.png (grey or RGB).
+//     EXIF, XMP and ICC profile, kept as they are) and GAINMAP.png (grey or RGB).
 //   avif-gainmap extract SOURCE.avif GAINMAP.png
 //     Writes the gain map of an AVIF as a PNG, and reports its channel count and matrix on the standard output.
 //     Exit code 3: the AVIF has a rotation or a mirror, which the gain map would not follow.
@@ -66,7 +66,9 @@ static avifImage * readSource(const char * path)
     } else {
         // Match avifenc: the JPEG reader derives the alternate matrix and ICC from the base.
         image->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
-        if (!avifJPEGRead(path, image, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_TRUE,
+        // The EXIF is read: the headroom of the gain map of an iPhone is in its MakerNote, without it libavif drops the gain
+        // map. It is not written: only the gain map of this image is used (compose).
+        if (!avifJPEGRead(path, image, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_FALSE,
                          AVIF_TRUE, AVIF_FALSE, SIZE_LIMIT)) {
             avifImageDestroy(image);
             return NULL;
@@ -87,12 +89,12 @@ static int compose(char ** argv)
     if (!source || !base || !gainMapImage || !source->gainMap) {
         goto end;
     }
-    // EXIF and ICC profile of the PNG written by sharp: upright, as stored
+    // EXIF, XMP and ICC profile of the PNG written by sharp: upright, as stored
     base->colorPrimaries = source->colorPrimaries;
     base->transferCharacteristics = source->transferCharacteristics;
     base->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_BT601;
     if (!avifPNGRead(argv[1], base, AVIF_PIXEL_FORMAT_YUV420, 8, AVIF_CHROMA_DOWNSAMPLING_AUTOMATIC, AVIF_FALSE, AVIF_FALSE,
-                     AVIF_TRUE, SIZE_LIMIT, NULL)) {
+                     AVIF_FALSE, SIZE_LIMIT, NULL)) {
         goto end;
     }
     int colorType = pngColorType(argv[2]);

@@ -9,6 +9,7 @@ import { promReducedOriginalsCounter } from '../metrics/prometheus.js';
 import { writeAvifOriginal } from './avif-original.js';
 import { storedSize } from './original.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY, sharp } from './sharp.js';
+import { readViewXmp } from './view-metadata.js';
 
 // HEIC: HEIF with HEVC images. The prebuilt libvips of sharp decodes AV1 (AVIF) only: HEVC is left out for its patents.
 // The HEVC images are decoded by libheif and libde265 compiled to WebAssembly (heic-decode), then encoded by sharp.
@@ -239,7 +240,7 @@ const convert = async (file: string, output: string, avif: boolean): Promise<voi
     promReducedOriginalsCounter.inc({ format: 'jpg' });
   }
   if (avif) {
-    await writeAvifOriginal(image, output, 'heic', { icc: false });
+    await writeAvifOriginal(image, output, 'heic', { icc: false, xmp: await readViewXmp(file) });
     return;
   }
   await encode(image, '.jpg', { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(output);

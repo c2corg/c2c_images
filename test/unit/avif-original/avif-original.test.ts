@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, describe, expect, test } from 'vitest';
 
+import { waitForBackground } from '../../../src/background.js';
 import { app } from '../../../src/http/app.js';
 import { jpegToAvifOriginal, removePrivateAvifMetadata } from '../../../src/image/avif-original.js';
 import { rotateImages } from '../../../src/image/rotate.js';
@@ -213,6 +214,8 @@ describe('rotate', () => {
   test('rotates an AVIF original, keeping its format and thumbnail keys', async () => {
     const { key } = await upload(await smooth(480, 320), 'photo.jpg');
     expect(key).toMatch(/\.avif$/);
+    // the end of the upload deletes its temporary original, which the rotation uses under the same name
+    await waitForBackground(30_000);
     await activeStorage.put(key, path.join(process.env['INCOMING_FOLDER'] ?? '', key));
     const newKey = key.replace(/_\d+\./, '_999999.');
     await rotateImages(key, newKey, '90');

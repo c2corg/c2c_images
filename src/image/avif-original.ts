@@ -11,6 +11,7 @@ import { runNativeTool } from './native-tool.js';
 import { storedSize, type Size } from './original.js';
 import { removePrivateExif, removePrivateXmp } from './private-metadata.js';
 import { encode, openImage } from './sharp.js';
+import { readViewXmp } from './view-metadata.js';
 
 // A JPEG is stored as AVIF only when the AVIF is at least 30 % smaller: an already well-compressed JPEG is kept as it
 // is, without a second lossy pass (c2corg/c2c_images#1264). HEIC, WebP and TIFF are converted anyway.
@@ -18,22 +19,24 @@ import { encode, openImage } from './sharp.js';
 export const savesEnough = (avifBytes: number, jpegBytes: number): boolean => avifBytes * 10 <= jpegBytes * 7;
 
 /**
- * Writes an image as an AVIF original: the colour profile and the EXIF are kept (the XMP and IPTC are not: what the
- * originals keep is edited by removePrivateAvifMetadata). `format` is the format as uploaded, for the metric. The image
+ * Writes an image as an AVIF original: the colour profile and the EXIF are kept (the XMP and IPTC are not, but `xmp`, from
+ * readViewXmp: what the originals keep is edited by removePrivateAvifMetadata). `format` is the format as uploaded, for the metric. The image
  * must not ask for all its metadata (keepMetadata): sharp adds up what is kept.
  */
 export const writeAvifOriginal = async (
   image: Sharp,
   output: string,
   format: string,
-  { icc = true }: { icc?: boolean } = {}
+  { icc = true, xmp }: { icc?: boolean; xmp?: string | undefined } = {}
 ): Promise<void> => {
   const end = promOriginalAvifDuration.startTimer({ format });
   try {
     // `icc: false` for an image converted to sRGB: its pixels no longer are in the profile of the file
-    await encode(icc ? image.keepExif().keepIccProfile() : image.keepExif(), '.avif', {
-      avif: ORIGINAL_AVIF_QUALITY
-    }).toFile(output);
+    let kept = icc ? image.keepExif().keepIccProfile() : image.keepExif();
+    if (xmp) {
+      kept = kept.withXmp(xmp);
+    }
+    await encode(kept, '.avif', { avif: ORIGINAL_AVIF_QUALITY }).toFile(output);
   } finally {
     end();
   }
@@ -105,7 +108,7 @@ export const isKeptAvif = async (file: string): Promise<boolean> => {
 };
 
 // avifenc: the speed of the effort of sharp (about 3 to 5 s for 12 MP, 2 threads), the quality of the gain map
-// (c2corg/c2c_images#1264). The XMP is not kept, as for the other AVIF originals.
+// (c2corg/c2c_images#1264). Of the XMP, only the framing of the photo is kept, as for the other AVIF originals.
 /**
  * Encodes a JPEG with a gain map (an HDR photo) as an AVIF with its gain map, by libavif, which sharp cannot: its
  * EXIF (orientation turned into a rotation of the AVIF) and colour profile are copied. Throws when avifenc is missing or
@@ -113,9 +116,15 @@ export const isKeptAvif = async (file: string): Promise<boolean> => {
  */
 export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void> => {
   const end = promOriginalAvifDuration.startTimer({ format: 'jpg-hdr' });
+  const xmpFile = `${output}.xmp`;
   try {
+    const xmp = await readViewXmp(jpeg);
+    if (xmp) {
+      await fs.promises.writeFile(xmpFile, xmp);
+    }
     await runNativeTool(AVIFENC_PATH, [
       '--ignore-xmp',
+      ...(xmp ? ['--xmp', xmpFile] : []),
       '-q',
       String(ORIGINAL_AVIF_QUALITY),
       '--qgain-map',
@@ -133,6 +142,7 @@ export const encodeHdrAvif = async (jpeg: string, output: string): Promise<void>
       throw new Error('avifenc wrote no gain map.');
     }
   } finally {
+    await fs.promises.rm(xmpFile, { force: true });
     end();
   }
 };
@@ -163,7 +173,8 @@ const hdrJpegToAvifOriginal = async (
           source: file,
           base: base.keepExif().keepIccProfile(),
           output: avifFile,
-          quality: ORIGINAL_AVIF_QUALITY
+          quality: ORIGINAL_AVIF_QUALITY,
+          original: true
         });
       } finally {
         end();
@@ -213,7 +224,7 @@ export const jpegToAvifOriginal = async (file: string): Promise<boolean> => {
   }
   const avifFile = `${file}.avif`;
   try {
-    await writeAvifOriginal(image, avifFile, 'jpg');
+    await writeAvifOriginal(image, avifFile, 'jpg', { xmp: await readViewXmp(file) });
     const [jpeg, avif] = await Promise.all([fs.promises.stat(file), fs.promises.stat(avifFile)]);
     if (!savesEnough(avif.size, jpeg.size)) {
       promOriginalAvifCounter.inc({ outcome: 'kept' });

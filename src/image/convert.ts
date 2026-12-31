@@ -6,6 +6,7 @@ import { promReducedOriginalsCounter } from '../metrics/prometheus.js';
 import { writeAvifOriginal } from './avif-original.js';
 import { storedSizeAsStored } from './original.js';
 import { encode, openImage, ORIGINAL_JPEG_QUALITY } from './sharp.js';
+import { readViewXmp } from './view-metadata.js';
 
 // The formats accepted at the upload but not stored as they are: converted to JPEG, or PNG when they have transparency.
 // GIF are drawings and screenshots: always PNG, lossless. The animated images (and multi-page TIFF) are refused.
@@ -62,7 +63,7 @@ export const convertImage = async (file: string, format: string, output: string)
     image = image.removeAlpha();
   }
   if (ext === '.avif') {
-    await writeAvifOriginal(image, output, format, { icc: !cmyk });
+    await writeAvifOriginal(image, output, format, { icc: !cmyk, xmp: await readViewXmp(file) });
     return 'avif';
   }
   await encode(image, ext, { jpeg: ORIGINAL_JPEG_QUALITY }).toFile(output);
