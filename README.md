@@ -147,14 +147,14 @@ photo with its gain map (the JPEG thumbnails stay SDR), and rotates an HDR AVIF
 original (base and gain map, a second lossy pass). Both are built in the Docker
 image. If the encoding fails, or the AVIF has no gain map (checked in its `meta`
 box), the JPEG is stored, with its gain map (no second heavy encoding), as when
-the AVIF is not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as the HDR AVIF
-uploads of other tools, is rotated as an SDR one. `AVIF_TOOL_CONCURRENCY`
-(default `2`): the `avifenc` and helper processes at the same time, each with 2
-threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds before one is killed. On
-Linux, out of memory, these processes are killed before the service
-(`oom_score_adj`). To
-check them on real photos: `HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=...
-AVIF_GAINMAP_PATH=... npm run test:hdr`. Default is `1`.
+the AVIF is not 30 % smaller. An AVIF with a rotation (`irot`) or a mirror, as
+the HDR AVIF uploads of other tools, is rotated as an SDR one.
+`AVIF_TOOL_CONCURRENCY` (default `2`): the `avifenc` and helper processes at the
+same time, each with 2 threads; `AVIF_TOOL_TIMEOUT` (default `30`): seconds
+before one is killed. On Linux, out of memory, these processes are killed before
+the service (`oom_score_adj`). To check them on real photos:
+`HDR_SAMPLES=<folder of HDR JPEGs> AVIFENC_PATH=... AVIF_GAINMAP_PATH=... npm run test:hdr`.
+Default is `1`.
 
 A JPEG with a gain map stays HDR when it is encoded again (turned upright from
 its EXIF orientation, reduced to the pixel budget, rotated), whatever
