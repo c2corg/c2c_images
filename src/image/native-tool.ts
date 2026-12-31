@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import { promisify } from 'node:util';
 
 import { AVIF_TOOL_CONCURRENCY, AVIF_TOOL_TIMEOUT } from '../config.js';
@@ -8,12 +9,28 @@ const execFileAsync = promisify(execFile);
 let running = 0;
 const waiting: (() => void)[] = [];
 
+// Out of memory, Linux kills the process with the highest score: the encoders before Node, whose uploads in progress
+// and thumbnails to come would be lost. Raising the score of a child needs no privilege. Right after the spawn, without
+// waiting: the child is not reaped yet, its pid is still its own.
+const killFirstWhenOutOfMemory = (pid: number | undefined): void => {
+  if (pid === undefined) {
+    return;
+  }
+  try {
+    fs.writeFileSync(`/proc/${pid}/oom_score_adj`, '1000');
+  } catch {
+    // best effort: not Linux, or the child has already ended
+  }
+};
+
 const exec = async (command: string, args: string[]): Promise<string> => {
-  const { stdout } = await execFileAsync(command, args, {
+  const running = execFileAsync(command, args, {
     timeout: AVIF_TOOL_TIMEOUT * 1000,
     killSignal: 'SIGKILL',
     maxBuffer: 1024 * 1024
   });
+  killFirstWhenOutOfMemory(running.child.pid);
+  const { stdout } = await running;
   return stdout;
 };
 

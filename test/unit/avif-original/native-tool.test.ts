@@ -28,4 +28,16 @@ describe('runNativeTool', () => {
     await Promise.all([...encoders, header]);
     expect(ended[0]).toBe('header');
   });
+
+  // /proc is of Linux
+  test.runIf(process.platform === 'linux')('the processes are killed first when out of memory', async () => {
+    // the score is set right after the spawn: read a little later
+    const read = 'setTimeout(() => console.log(require("fs").readFileSync("/proc/self/oom_score_adj", "utf8")), 300)';
+    await expect(runNativeTool(node, ['-e', read])).resolves.toBe('1000\n\n');
+    await expect(runNativeTool(node, ['-e', read], { queued: false })).resolves.toBe('1000\n\n');
+  });
+
+  test('a missing program fails as before', async () => {
+    await expect(runNativeTool('/nonexistent/avifenc', [])).rejects.toThrow(/ENOENT/);
+  });
 });
