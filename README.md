@@ -128,7 +128,8 @@ again). A JPEG with an HDR gain map is kept as
 it is (the AVIF encoder of sharp would drop the gain map), unless
 `ORIGINAL_AVIF_HDR`. PNG, SVG and GIF are as before. The thumbnails of an AVIF
 original are JPEG (as for an SVG) and AVIF, with the
-quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`. Encoding an original
+quality and effort of `AVIF_QUALITY` and `AVIF_EFFORT`; the original has its own
+quality, `ORIGINAL_AVIF_QUALITY`. Encoding an original
 takes seconds (`original_avif_duration_seconds`), on the upload path. Default
 is `1`. Set `0` while the UI or the API do not accept the `.avif` originals.
 
@@ -136,9 +137,10 @@ is `1`. Set `0` while the UI or the API do not accept the `.avif` originals.
 in AVIF. Storing their originals as AVIF also needs `ORIGINAL_AVIF`; their BI
 AVIF thumbnail (`GENERATE_AVIF`) only needs `ORIGINAL_AVIF_HDR`, also with JPEG
 originals (`ORIGINAL_AVIF=0`). With `ORIGINAL_AVIF`, a JPEG with a gain map is
-stored as an AVIF with its gain map, at `AVIF_QUALITY` and a gain map quality of
-40, in 2 to 5 s for 12 MP. Under the pixel budget and
-upright, `avifenc` of libavif 1.4 or later (`AVIFENC_PATH`, default `avifenc`)
+stored as an AVIF with its gain map, at `ORIGINAL_AVIF_QUALITY` and a gain map
+quality of 60, in 2 to 5 s for 12 MP. Under the pixel budget and
+upright, `avifenc` of libavif 1.4 or later, with libaom 3.12 or later for
+`tune=iq`, the tuning of sharp (`AVIFENC_PATH`, default `avifenc`),
 encodes the JPEG; over the budget or turned by its EXIF orientation, sharp makes
 the upright, reduced base and gain map (at the same scale), and the helper
 `avif-gainmap` (`AVIF_GAINMAP_PATH`, `tools/avif-gainmap.c`, on the libavif
@@ -194,6 +196,10 @@ per format: the scales differ. Defaults are `82` (JPEG, through mozjpeg),
 `55` (AVIF) and `80` (WebP). `AVIF_EFFORT`: CPU spent by the AVIF encoder,
 `0` (fast) to `9` (smaller files). Default is `3`: 4 to 5 times faster than
 `4`, for files of the same size.
+
+`ORIGINAL_AVIF_QUALITY`: Quality of the AVIF originals (`ORIGINAL_AVIF`), also
+when they are rotated. Default is `70`, over the thumbnails, which are encoded
+from them: the losses of both add up.
 
 `AVIF_QUALITY_DRAWING`: Quality of the AVIF thumbnails of SVG drawings
 (embedded raster images under half of the drawing), for sharp lines and text.

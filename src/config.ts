@@ -112,6 +112,9 @@ const Env = z.object({
   // Chosen on photos of the site (c2corg/c2c_images#55): the conservative side of the usual web values, for terrain detail.
   JPEG_QUALITY: quality(82),
   AVIF_QUALITY: quality(55),
+  // The AVIF originals, over the thumbnails: these are encoded from them, and would add up the losses of both (blocks and
+  // bands in the smooth areas, the sky or the snow in the shade)
+  ORIGINAL_AVIF_QUALITY: quality(70),
   // SVG drawings (embedded raster under half of the drawing): lines and text stay sharp (#1198)
   AVIF_QUALITY_DRAWING: quality(80),
   WEBP_QUALITY: quality(80),
@@ -197,6 +200,7 @@ export const {
   CACHE_CONTROL,
   JPEG_QUALITY,
   AVIF_QUALITY,
+  ORIGINAL_AVIF_QUALITY,
   AVIF_QUALITY_DRAWING,
   WEBP_QUALITY,
   AVIF_EFFORT,

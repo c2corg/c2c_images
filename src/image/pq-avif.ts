@@ -4,7 +4,7 @@ import type { Sharp } from 'sharp';
 
 import { AVIF_GAINMAP_PATH, AVIF_QUALITY, AVIFENC_PATH } from '../config.js';
 
-import { AVIF_SPEED } from './gainmap.js';
+import { AVIF_SPEED, AVIFENC_TUNE } from './gainmap.js';
 import { runNativeTool } from './native-tool.js';
 
 export interface Cicp {
@@ -61,6 +61,8 @@ export const encodeHdrRendition = async (image: Sharp, cicp: Cicp, output: strin
       String(AVIF_SPEED),
       '-j',
       '2',
+      // made for YCbCr: libavif does not use it with the identity matrix either
+      ...(cicp.matrix === 0 ? [] : AVIFENC_TUNE),
       png,
       output
     ]);

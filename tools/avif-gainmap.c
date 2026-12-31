@@ -127,6 +127,11 @@ static int compose(char ** argv)
     encoder->qualityGainMap = gainMapQuality;
     encoder->speed = speed;
     encoder->maxThreads = THREADS;
+    // As sharp, for the base and the gain map: libavif defaults to ssim before libaom 3.13, which leaves blocks in the
+    // smooth areas. Needs libaom 3.12.
+    if (avifEncoderSetCodecSpecificOption(encoder, "color:tune", "iq") != AVIF_RESULT_OK) {
+        goto end;
+    }
     if (avifEncoderWrite(encoder, base, &output) != AVIF_RESULT_OK) {
         goto end;
     }

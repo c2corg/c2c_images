@@ -15,19 +15,25 @@ vi.mock('../../../src/image/sharp.js', async importOriginal =>
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdr-test-'));
 const log = path.join(dir, 'tools.log');
+const argsLog = path.join(dir, 'args.log');
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 afterEach(() => {
   delete process.env['FAKE_AVIFENC'];
   delete process.env['FAKE_LOG'];
+  delete process.env['FAKE_ARGS_LOG'];
   fs.rmSync(log, { force: true });
+  fs.rmSync(argsLog, { force: true });
 });
 
 // the tools that ran: `--ignore-xmp` for avifenc, `compose` for the helper
 const tools = (): string[] => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
 
+const args = (): string => fs.readFileSync(argsLog, 'utf8').trim();
+
 const photo = async (name: string, width = 480, height = 320, orientation = 1): Promise<string> => {
   const file = path.join(dir, name);
   process.env['FAKE_LOG'] = log;
+  process.env['FAKE_ARGS_LOG'] = argsLog;
   await sharp({
     create: { width, height, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 40 } }
   })
@@ -45,6 +51,9 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(await jpegToAvifOriginal(file)).toBe(true);
     expect(fs.readFileSync(file).subarray(4, 8).toString()).toBe('ftyp');
     expect(tools()).toEqual(['--ignore-xmp']);
+    // ORIGINAL_AVIF_QUALITY, the quality of the gain map, and the tuning of sharp
+    expect(args()).toContain('-q 70 --qgain-map 60 ');
+    expect(args()).toContain(' -a color:tune=iq -- ');
     expect(fs.existsSync(`${file}.avif`)).toBe(false);
   });
 
@@ -80,6 +89,8 @@ describe('a JPEG with a gain map (ORIGINAL_AVIF_HDR)', () => {
     expect(await jpegToAvifOriginal(file)).toBe(true);
     expect(fs.readFileSync(file).subarray(4, 8).toString()).toBe('ftyp');
     expect(tools()).toEqual(['compose']);
+    // ORIGINAL_AVIF_QUALITY, the quality of the gain map and the speed
+    expect(args()).toMatch(/ 70 60 6$/);
     // the temporary images of the helper are removed
     expect(fs.readdirSync(dir).filter(name => name.startsWith('large.jpg'))).toEqual(['large.jpg']);
   }, 60_000);
@@ -109,6 +120,8 @@ describe('the BI thumbnail of a photo with a gain map', () => {
   test('is composed with the gain map when the base is not cropped', async () => {
     await thumbnail('inside.jpg', 'inside');
     expect(tools()).toEqual(['compose']);
+    // at AVIF_QUALITY, not the quality of the originals
+    expect(args()).toMatch(/ 55 60 6$/);
     // not the SDR thumbnail that createThumbnail falls back to when the composition fails
     expect(await avifHasGainMap(path.join(dir, 'insideBI.avif'))).toBe(true);
   });
